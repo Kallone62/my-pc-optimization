@@ -1,49 +1,13 @@
 #requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  Conservative gaming-only device disable layer.
+  Legacy gaming-device audit and restore helper.
 
 .DESCRIPTION
-  Default mode is Apply. The script is intended to be called automatically
-  by the gaming launcher. Audit and Restore remain available explicitly.
-
-  Apply targets only the explicitly approved unused endpoints:
-    - Bluetooth radio adapter(s)
-    - Wi-Fi/WLAN adapter(s), including the user-confirmed generic "Network Controller"
-    - NVIDIA High Definition Audio / Audio Controller
-    - Realtek USB2.0 Audio
-    - AURA LED Controller
-    - Standard SATA AHCI Controller, ONLY after conservative safety checks
-
-  Intentionally NOT touched:
-    - Intel I226-V / Ethernet
-    - Corsair / HS80
-    - AMD iGPU
-    - PCIe Root/Upstream/Downstream ports
-    - USB host controllers/root hubs
-    - ACPI/System devices
-    - AMD 3D V-Cache / PPM / provisioning components
-    - NVMe controller
-    - HPET
-    - WAN Miniports
-    - Generic USB Input / USB Composite devices
-    - Unknown devices
-    - ASUS/Aura services (reported only; not auto-disabled)
-
-  Apply is idempotent:
-    - devices already disabled by this script are not disabled again
-    - devices already disabled outside this script are left alone and are not
-      claimed by the restore state
-    - the restore state is merged instead of overwritten on reruns
-
-  Restore re-enables only devices successfully disabled by this script.
-
-.EXAMPLE
-  .\Gaming-Device-Disable-v2.ps1
-  # Apply automatically
-
-.EXAMPLE
-  .\Gaming-Device-Disable-v2.ps1 -Mode Audit
+  The gaming launcher no longer disables devices. This helper cannot disable
+  any device. Audit is the default and does not change device state.
+  Restore explicitly re-enables only devices recorded as disabled by the
+  previous v2 script, using the existing managed state file.
 
 .EXAMPLE
   .\Gaming-Device-Disable-v2.ps1 -Mode Restore
@@ -51,8 +15,8 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('Audit','Apply','Restore')]
-    [string]$Mode = 'Apply'
+    [ValidateSet('Audit','Restore')]
+    [string]$Mode = 'Audit'
 )
 
 Set-StrictMode -Version Latest
@@ -376,23 +340,6 @@ function Show-AsusRgbSoftware {
     }
 }
 
-function Disable-Target {
-    param([Parameter(Mandatory)]$Target)
-
-    Write-Log ("DISABLE request: {0} | {1}" -f $Target.Name, $Target.InstanceId)
-
-    & "$env:windir\System32\pnputil.exe" /disable-device "$($Target.InstanceId)"
-    $code = $LASTEXITCODE
-
-    if ($code -eq 0) {
-        Write-Log ("DISABLED: {0}" -f $Target.Name)
-        return $true
-    }
-
-    Write-Log ("FAILED ({0}): {1}" -f $code, $Target.Name)
-    return $false
-}
-
 function Enable-Instance {
     param(
         [Parameter(Mandatory)][string]$InstanceId,
@@ -414,7 +361,7 @@ function Enable-Instance {
 }
 
 Write-Host ''
-Write-Host '=== Gaming Device Disable - v2 (Idempotent) ===' -ForegroundColor Cyan
+Write-Host '=== Legacy Gaming Device Audit / Restore ===' -ForegroundColor Cyan
 Write-Host ('Mode: {0}' -f $Mode) -ForegroundColor Cyan
 Write-Host ''
 
@@ -460,10 +407,10 @@ if ($Mode -eq 'Restore') {
 $targets = @(Get-SafeTargets)
 
 if ($targets.Count -eq 0) {
-    Write-Host 'No approved targets matched on this install.' -ForegroundColor Yellow
+    Write-Host 'No previously eligible targets matched on this install.' -ForegroundColor Yellow
 }
 else {
-    Write-Host 'Approved targets:' -ForegroundColor Green
+    Write-Host 'Previously eligible targets (audit only):' -ForegroundColor Green
     $targets |
         Select-Object Category, Name, Class, InstanceId |
         Format-Table -AutoSize
@@ -471,99 +418,8 @@ else {
 
 Show-AsusRgbSoftware
 
-if ($Mode -eq 'Audit') {
-    Write-Host ''
-    Write-Host 'AUDIT ONLY: nothing was changed.' -ForegroundColor Cyan
-    Write-Host 'Apply with:'
-    Write-Host '  .\Gaming-Device-Disable-v2.ps1'
-    exit 0
-}
-
-if ($Mode -eq 'Apply') {
-    if ($targets.Count -eq 0) {
-        Write-Host ''
-        Write-Host 'No approved targets are currently visible. Existing managed state is preserved.' -ForegroundColor Yellow
-        exit 0
-    }
-
-    $snapshotFile = Join-Path $StateDir ('pnp-before-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-
-    try {
-        & "$env:windir\System32\pnputil.exe" /enum-devices /connected /relations /drivers /stack |
-            Out-File -LiteralPath $snapshotFile -Encoding utf8
-
-        Write-Log ("PnP snapshot: {0}" -f $snapshotFile)
-    }
-    catch {
-        Write-Log ("WARNING: PnP snapshot failed: {0}" -f $_.Exception.Message)
-    }
-
-    $managed = @(Get-ManagedStateItems)
-
-    $managedIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($item in $managed) {
-        [void]$managedIds.Add([string]$item.InstanceId)
-    }
-
-    $newlyDisabled = @()
-    $alreadyManaged = 0
-    $alreadyExternal = 0
-    $failures = 0
-
-    foreach ($t in $targets) {
-        $problemCode = Get-DeviceProblemCode -InstanceId $t.InstanceId
-
-        # CM_PROB_DISABLED = 22. Do not issue the disable command again.
-        if ($problemCode -eq 22) {
-            if ($managedIds.Contains([string]$t.InstanceId)) {
-                $alreadyManaged++
-                Write-Log ("ALREADY DISABLED (managed): {0} | {1}" -f $t.Name, $t.InstanceId)
-            }
-            else {
-                $alreadyExternal++
-                Write-Log ("ALREADY DISABLED (external/manual; not added to restore state): {0} | {1}" -f $t.Name, $t.InstanceId)
-            }
-            continue
-        }
-
-        if (Disable-Target -Target $t) {
-            $entry = [pscustomobject]@{
-                Category   = $t.Category
-                Name       = $t.Name
-                Class      = $t.Class
-                InstanceId = $t.InstanceId
-                DisabledAt = (Get-Date).ToString('o')
-            }
-
-            $newlyDisabled += $entry
-            $managed += $entry
-            [void]$managedIds.Add([string]$t.InstanceId)
-        }
-        else {
-            $failures++
-        }
-    }
-
-    # IMPORTANT: merge with previous state. Never erase restore ownership merely
-    # because a device was already disabled or temporarily not enumerated.
-    Save-ManagedState -Items $managed
-
-    Write-Host ''
-    Write-Host ('Newly disabled            : {0}' -f $newlyDisabled.Count) -ForegroundColor Green
-    Write-Host ('Already disabled (managed): {0}' -f $alreadyManaged)
-    Write-Host ('Already disabled (external): {0}' -f $alreadyExternal)
-    Write-Host ('Failures                  : {0}' -f $failures)
-    Write-Host ('State file                : {0}' -f $StateFile)
-    Write-Host ('Log file                  : {0}' -f $LogFile)
-
-    if ($failures -gt 0) {
-        Write-Host ''
-        Write-Host 'One or more approved devices could not be disabled.' -ForegroundColor Red
-        exit 1
-    }
-
-    Write-Host ''
-    Write-Host 'Device layer is in the requested state. Re-running is safe and does not re-disable managed devices.' -ForegroundColor Green
-    exit 0
-}
-
+Write-Host ''
+Write-Host 'AUDIT ONLY: no devices were changed.' -ForegroundColor Cyan
+Write-Host 'To restore previously managed devices, run explicitly:'
+Write-Host '  .\Gaming-Device-Disable-v2.ps1 -Mode Restore'
+exit 0
