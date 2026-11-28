@@ -10,14 +10,13 @@ title CS2 Gaming Scripts Launcher - Debug
 
 rem This launcher stays in the package root.
 rem All PowerShell scripts stay inside the package-root\.scripts folder.
-set "LAUNCHER_REVISION=14.8"
+set "LAUNCHER_REVISION=14.9"
 set "LAUNCHER_FILE=%~f0"
 for %%I in ("%~dp0.") do set "LAUNCHER_DIR=%%~fI"
 set "SCRIPTS_DIR=%LAUNCHER_DIR%\.scripts"
 set "LOG_FILE=%LAUNCHER_DIR%\Run_CS2_Gaming_Scripts-debug.log"
 set "WIN_SCRIPT=%SCRIPTS_DIR%\CS2-GamingOnly-Pro-v1.0.9.ps1"
 set "I226V_SCRIPT=%SCRIPTS_DIR%\I226V_Baseline_v2.ps1"
-set "DEVICE_SCRIPT=%SCRIPTS_DIR%\Gaming-Device-Disable-v2.ps1"
 set "BACKGROUND_SCRIPT=%SCRIPTS_DIR%\Gaming-Background-Cleanup-v1.ps1"
 set "POLICY_SCRIPT=%SCRIPTS_DIR%\PostFormat-Policy-Baseline-v1.ps1"
 set "WU_DRIVER_SCAN_SCRIPT=%SCRIPTS_DIR%\WU-Driver-Scan-v1.ps1"
@@ -28,7 +27,6 @@ set "RUN_STARTED=%DATE% %TIME%"
 set "PREFLIGHT_STATUS=NOT RUN"
 set "WIN_STATUS=NOT RUN"
 set "I226V_STATUS=NOT RUN"
-set "DEVICE_STATUS=NOT RUN"
 set "BACKGROUND_STATUS=NOT RUN"
 set "POLICY_STATUS=NOT RUN"
 set "LOWRISK_STATUS=NOT RUN"
@@ -36,7 +34,6 @@ set "APPPRIVACY_STATUS=NOT RUN"
 set "DEVICEPOWER_STATUS=NOT RUN"
 set "WIN_EXIT_CODE=N/A"
 set "I226V_EXIT_CODE=N/A"
-set "DEVICE_EXIT_CODE=N/A"
 set "BACKGROUND_EXIT_CODE=N/A"
 set "POLICY_EXIT_CODE=N/A"
 set "LOWRISK_EXIT_CODE=N/A"
@@ -76,18 +73,6 @@ if not exist "%I226V_SCRIPT%" (
     echo Put it inside the .scripts folder beside CS2-GamingOnly-Pro-v1.0.9.ps1.
     echo Expected:
     echo "%I226V_SCRIPT%"
-    echo.
-    set "PREFLIGHT_STATUS=FAILED"
-    set "FINAL_EXIT_CODE=2"
-    goto :REPORT
-)
-
-if not exist "%DEVICE_SCRIPT%" (
-    echo.
-    echo ERROR: Gaming-Device-Disable-v2.ps1 was not found.
-    echo Put it inside the .scripts folder beside the other PowerShell scripts.
-    echo Expected:
-    echo "%DEVICE_SCRIPT%"
     echo.
     set "PREFLIGHT_STATUS=FAILED"
     set "FINAL_EXIT_CODE=2"
@@ -188,7 +173,7 @@ if errorlevel 1 (
 
 set "FINAL_EXIT_CODE=0"
 
-echo [1/8] Running CS2 Gaming-Only baseline...
+echo [1/7] Running CS2 Gaming-Only baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%WIN_SCRIPT%"
 set "WIN_EXIT_CODE=%ERRORLEVEL%"
@@ -201,7 +186,7 @@ if "%WIN_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [2/8] Running Intel I226-V baseline...
+echo [2/7] Running Intel I226-V baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%I226V_SCRIPT%"
 set "I226V_EXIT_CODE=%ERRORLEVEL%"
@@ -214,20 +199,7 @@ if "%I226V_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [3/8] Running gaming device disable layer...
-echo.
-"%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%DEVICE_SCRIPT%" -Mode Apply
-set "DEVICE_EXIT_CODE=%ERRORLEVEL%"
-
-if "%DEVICE_EXIT_CODE%"=="0" (
-    set "DEVICE_STATUS=OK"
-) else (
-    set "DEVICE_STATUS=FAILED"
-    set "FINAL_EXIT_CODE=%DEVICE_EXIT_CODE%"
-)
-
-echo.
-echo [4/8] Running gaming background cleanup...
+echo [3/7] Running gaming background cleanup...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%BACKGROUND_SCRIPT%" -Mode Apply -EdgeUpdateCheckMinutes 1440
 set "BACKGROUND_EXIT_CODE=%ERRORLEVEL%"
@@ -240,7 +212,7 @@ if "%BACKGROUND_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [5/8] Running update/security/file-intervention policy baseline...
+echo [4/7] Running update/security/file-intervention policy baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%POLICY_SCRIPT%" -Mode Apply
 set "POLICY_EXIT_CODE=%ERRORLEVEL%"
@@ -258,7 +230,7 @@ if "%POLICY_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [6/8] Running low-risk background feature baseline...
+echo [5/7] Running low-risk background feature baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%LOWRISK_SCRIPT%" -Mode Apply
 set "LOWRISK_EXIT_CODE=%ERRORLEVEL%"
@@ -276,7 +248,7 @@ if "%LOWRISK_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [7/8] Running app privacy capability baseline...
+echo [6/7] Running app privacy capability baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%APPPRIVACY_SCRIPT%" -Mode Apply
 set "APPPRIVACY_EXIT_CODE=%ERRORLEVEL%"
@@ -294,7 +266,7 @@ if "%APPPRIVACY_EXIT_CODE%"=="0" (
 )
 
 echo.
-echo [8/8] Running exact gaming device power baseline...
+echo [7/7] Running exact gaming device power baseline...
 echo.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%DEVICEPOWER_SCRIPT%" -Mode Apply
 set "DEVICEPOWER_EXIT_CODE=%ERRORLEVEL%"
@@ -314,7 +286,6 @@ set "RUN_FINISHED=%DATE% %TIME%"
 >>"%LOG_FILE%" echo Preflight: %PREFLIGHT_STATUS%
 >>"%LOG_FILE%" echo CS2 v1.0.9: %WIN_STATUS% - exit code %WIN_EXIT_CODE%
 >>"%LOG_FILE%" echo Intel I226-V v2: %I226V_STATUS% - exit code %I226V_EXIT_CODE%
->>"%LOG_FILE%" echo Gaming device disable: %DEVICE_STATUS% - exit code %DEVICE_EXIT_CODE%
 >>"%LOG_FILE%" echo Gaming background cleanup: %BACKGROUND_STATUS% - exit code %BACKGROUND_EXIT_CODE%
 >>"%LOG_FILE%" echo Policy baseline: %POLICY_STATUS% - exit code %POLICY_EXIT_CODE%
 >>"%LOG_FILE%" echo Low-risk background: %LOWRISK_STATUS% - exit code %LOWRISK_EXIT_CODE%
@@ -331,7 +302,6 @@ echo Scripts folder   : "%SCRIPTS_DIR%"
 echo Preflight        : %PREFLIGHT_STATUS%
 echo CS2 v1.0.9       : %WIN_STATUS% ^(exit code: %WIN_EXIT_CODE%^)
 echo Intel I226-V v2  : %I226V_STATUS% ^(exit code: %I226V_EXIT_CODE%^)
-echo Device disable   : %DEVICE_STATUS% ^(exit code: %DEVICE_EXIT_CODE%^)
 echo Background cleanup: %BACKGROUND_STATUS% ^(exit code: %BACKGROUND_EXIT_CODE%^)
 echo Policy baseline   : %POLICY_STATUS% ^(exit code: %POLICY_EXIT_CODE%^)
 echo Low-risk background: %LOWRISK_STATUS% ^(exit code: %LOWRISK_EXIT_CODE%^)
@@ -354,5 +324,5 @@ echo Debug log       : "%LOG_FILE%"
 echo ============================================================
 echo.
 echo This debug window will stay open. Type EXIT to close it.
-rem END OF FILE - REVISION 14.8
+rem END OF FILE - REVISION 14.9
 exit /b %FINAL_EXIT_CODE%
