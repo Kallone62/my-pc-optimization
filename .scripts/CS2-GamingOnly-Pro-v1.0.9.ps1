@@ -17,18 +17,15 @@
     Chipset, GPU and LAN/Wi-Fi/audio drivers should be installed from the
     appropriate hardware vendors where applicable. Standard mouse/keyboard
     devices may remain on Windows inbox HID/class drivers. Run this baseline
-    after the final drivers are installed and after the intended default playback
-    device is selected; hardware-dependent steps such as EEE/audio only act when
-    the installed adapter/endpoint exposes the required supported path.
+    after the final drivers are installed; EEE is changed only when the
+    installed physical network adapter exposes the supported property.
 
     Steam, Counter-Strike 2 and FACEIT Anti-Cheat are intentionally preserved.
 
     The baseline also standardizes the interactive gaming account after each
-    clean Windows installation: dark UI, a locked solid-black desktop,
-    deterministic Explorer visibility options, and removal of only the Edge
-    and Microsoft Store taskbar pins. These are UX/state controls, not
-    performance claims. Windows 11's stock Open in Terminal integration is left
-    untouched.
+    clean Windows installation: dark UI, a solid-black desktop and Explorer
+    visibility options. These are UX/state controls, not performance claims.
+    Debloat is limited to the listed casual games and OneDrive.
 
     Launching the .ps1 normally is supported: when required, the script relaunches
     itself in elevated 64-bit Windows PowerShell 5.1 and requests UAC once.
@@ -230,7 +227,7 @@ function Assert-TargetUserContext {
     [CmdletBinding()]
     param ()
 
-    # This baseline writes HKCU settings and removes current-user AppX packages.
+    # This baseline writes HKCU settings and removes only the listed casual games.
     # UAC elevation with the same user is fine, but "Run as different user" would
     # silently target the administrator account instead of the interactive gaming
     # account. Compare the current token SID with Explorer in this same session.
@@ -401,8 +398,7 @@ function Set-DesktopWallpaperBlack {
     [CmdletBinding()]
     param ()
 
-    # Use a real 1x1 black BMP because the supported wallpaper policy requires
-    # an image path. Lock only wallpaper changes; leave all other UI state alone.
+    # Use a real 1x1 black BMP without enforcing a wallpaper-lock policy.
     $AssetRoot = Join-Path $PackRoot 'State\CS2\Assets'
     New-Item -ItemType Directory -Path $AssetRoot -Force -ErrorAction Stop | Out-Null
     $WallpaperPath = Join-Path $AssetRoot 'Desktop-Black.bmp'
@@ -448,15 +444,6 @@ namespace Cs2GamingBaselineV106
     $SPIF_UPDATEINIFILE   = [uint32]0x0001
     $SPIF_SENDCHANGE      = [uint32]0x0002
 
-    $WallpaperPolicyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System'
-    $BackgroundLockPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop'
-
-    # Release only our wallpaper controls while refreshing a repeated run.
-    Set-RegistryDword -Path $BackgroundLockPath -Name 'NoChangingWallPaper' -Value 0
-    foreach ($Name in @('Wallpaper', 'WallpaperStyle')) {
-        Remove-ItemProperty -LiteralPath $WallpaperPolicyPath -Name $Name -ErrorAction SilentlyContinue
-    }
-
     $Result = [Cs2GamingBaselineV106.DesktopParameters]::SystemParametersInfo(
         $SPI_SETDESKWALLPAPER,
         0,
@@ -466,95 +453,10 @@ namespace Cs2GamingBaselineV106
 
     if (-not $Result) {
         $Win32Error = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        Write-Warning "Windows did not accept the live wallpaper refresh. Win32 error: $Win32Error. Sign out and back in to load the enforced policy."
+        Write-Warning "Windows did not accept the live wallpaper refresh. Win32 error: $Win32Error. Sign out and back in to refresh the wallpaper."
     }
-
-    Set-RegistryString -Path $WallpaperPolicyPath -Name 'Wallpaper' -Value $WallpaperPath
-    Set-RegistryString -Path $WallpaperPolicyPath -Name 'WallpaperStyle' -Value '2'
-    Set-RegistryDword -Path $BackgroundLockPath -Name 'NoChangingWallPaper' -Value 1
-    Write-Host '[APPLIED] Solid-black desktop background enforced and wallpaper changes locked.'
-}
-
-function Remove-EdgeAndStoreShellShortcuts {
-    [CmdletBinding()]
-    param ()
-
-    # Keep Edge installed; prevent/re-remove its desktop shortcuts.
-    $EdgeUpdatePolicyPath = 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate'
-    Set-RegistryDword -Path $EdgeUpdatePolicyPath -Name 'CreateDesktopShortcutDefault' -Value 0
-    Set-RegistryDword -Path $EdgeUpdatePolicyPath -Name 'RemoveDesktopShortcutDefault' -Value 2
-
-    # Remove only .lnk files whose resolved executable is msedge.exe.
-    $WshShell = New-Object -ComObject WScript.Shell
-    $DesktopPaths = @(
-        [Environment]::GetFolderPath('DesktopDirectory'),
-        [Environment]::GetFolderPath('CommonDesktopDirectory')
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
-
-    foreach ($DesktopPath in $DesktopPaths) {
-        foreach ($Link in @(Get-ChildItem -LiteralPath $DesktopPath -Filter '*.lnk' -File -Force -ErrorAction SilentlyContinue)) {
-            $Shortcut = $WshShell.CreateShortcut($Link.FullName)
-            $TargetPath = [Environment]::ExpandEnvironmentVariables([string]$Shortcut.TargetPath)
-            if ([IO.Path]::GetFileName($TargetPath) -ieq 'msedge.exe') {
-                Remove-Item -LiteralPath $Link.FullName -Force -ErrorAction Stop
-                Write-Host "[REMOVED] Edge desktop shortcut: $($Link.FullName)"
-            }
-        }
-    }
-
-    # Supported policy removes an existing Store pin at the next sign-in.
-    Set-RegistryDword `
-        -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' `
-        -Name 'NoPinningStoreToTaskbar' `
-        -Value 1
-
-    # Edge has no equivalent pin policy. Target only its exact AppsFolder item.
-    $ShellApplication = New-Object -ComObject Shell.Application
-    $AppsFolder = $ShellApplication.Namespace('shell:AppsFolder')
-    if ($null -eq $AppsFolder) {
-        Write-Warning 'Windows AppsFolder could not be opened; the Edge taskbar pin was not changed.'
-        return
-    }
-
-    $EdgeItem = $AppsFolder.ParseName('MSEdge')
-    if ($null -eq $EdgeItem) {
-        Write-Warning 'Microsoft Edge could not be resolved in AppsFolder; its taskbar pin was not changed.'
-        return
-    }
-
-    try {
-        $EdgeItem.InvokeVerb('taskbarunpin')
-        Write-Host '[APPLIED] Requested removal of the Microsoft Edge taskbar pin.'
-    }
-    catch {
-        Write-Warning "Windows did not accept the Edge taskbar unpin request: $($_.Exception.Message)"
-    }
-}
-
-function Remove-LegacyOpenPowerShellHereContextMenu {
-    [CmdletBinding()]
-    param ()
-
-    # v1.0.1 briefly added custom classic-shell PowerShell verbs. Windows 11's
-    # stock Open in Terminal already covers this workflow, so remove those
-    # per-user entries and the helper script if upgrading from that version.
-    $LegacyKeys = @(
-        'HKCU:\Software\Classes\Directory\Background\shell\OpenPowerShellHere',
-        'HKCU:\Software\Classes\Directory\shell\OpenPowerShellHere',
-        'HKCU:\Software\Classes\Drive\shell\OpenPowerShellHere'
-    )
-
-    foreach ($Key in $LegacyKeys) {
-        if (Test-Path -LiteralPath $Key) {
-            Remove-Item -LiteralPath $Key -Recurse -Force -ErrorAction Stop
-            Write-Host "[APPLIED] Removed legacy PowerShell context-menu entry: $Key"
-        }
-    }
-
-    $LegacyHelper = Join-Path $PackRoot 'State\CS2\OpenPowerShellHere.ps1'
-    if (Test-Path -LiteralPath $LegacyHelper) {
-        Remove-Item -LiteralPath $LegacyHelper -Force -ErrorAction Stop
-        Write-Host "[APPLIED] Removed legacy PowerShell context-menu helper: $LegacyHelper"
+    else {
+        Write-Host '[APPLIED] Solid-black desktop background set.'
     }
 }
 
@@ -657,279 +559,6 @@ function Clear-AccessibilityHotkeyFlag {
     }
 
     Set-RegistryString -Path $Path -Name 'Flags' -Value ([string]$NewFlags)
-}
-
-function Disable-DefaultRenderAudioEnhancements {
-    [CmdletBinding()]
-    param ()
-
-    # PKEY_AudioEndpoint_Disable_SysFx is the documented master switch for
-    # endpoint system effects/APOs in shared mode. Use Core Audio's endpoint
-    # property store instead of editing MMDevices registry implementation data.
-    if (-not ('Cs2GamingBaselineV100.AudioEndpointEffects' -as [type])) {
-        Add-Type -Language CSharp -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-
-namespace Cs2GamingBaselineV100
-{
-    internal enum EDataFlow
-    {
-        eRender = 0,
-        eCapture = 1,
-        eAll = 2
-    }
-
-    internal enum ERole
-    {
-        eConsole = 0,
-        eMultimedia = 1,
-        eCommunications = 2
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct PROPERTYKEY
-    {
-        public Guid fmtid;
-        public uint pid;
-
-        public PROPERTYKEY(Guid formatId, uint propertyId)
-        {
-            fmtid = formatId;
-            pid = propertyId;
-        }
-    }
-
-    [StructLayout(LayoutKind.Explicit, Size = 24)]
-    internal struct PROPVARIANT
-    {
-        [FieldOffset(0)]
-        public ushort vt;
-
-        [FieldOffset(8)]
-        public uint uintValue;
-
-        public static PROPVARIANT FromUInt32(uint value)
-        {
-            PROPVARIANT result = new PROPVARIANT();
-            result.vt = 19; // VT_UI4
-            result.uintValue = value;
-            return result;
-        }
-    }
-
-    [ComImport]
-    [Guid("0BD7A1BE-7A1A-44DB-8397-C0A9E7B6A5AF")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IMMDeviceCollection
-    {
-    }
-
-    [ComImport]
-    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IMMDeviceEnumerator
-    {
-        [PreserveSig]
-        int EnumAudioEndpoints(EDataFlow dataFlow, uint stateMask, out IMMDeviceCollection devices);
-
-        [PreserveSig]
-        int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice device);
-
-        [PreserveSig]
-        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-
-        [PreserveSig]
-        int RegisterEndpointNotificationCallback(IntPtr client);
-
-        [PreserveSig]
-        int UnregisterEndpointNotificationCallback(IntPtr client);
-    }
-
-    [ComImport]
-    [Guid("D666063F-1587-4E43-81F1-B948E807363F")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IMMDevice
-    {
-        [PreserveSig]
-        int Activate(ref Guid iid, uint classContext, IntPtr activationParams, out IntPtr interfacePointer);
-
-        [PreserveSig]
-        int OpenPropertyStore(uint accessMode, out IPropertyStore properties);
-
-        [PreserveSig]
-        int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-
-        [PreserveSig]
-        int GetState(out uint state);
-    }
-
-    [ComImport]
-    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IPropertyStore
-    {
-        [PreserveSig]
-        int GetCount(out uint propertyCount);
-
-        [PreserveSig]
-        int GetAt(uint index, out PROPERTYKEY key);
-
-        [PreserveSig]
-        int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
-
-        [PreserveSig]
-        int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
-
-        [PreserveSig]
-        int Commit();
-    }
-
-    [ComImport]
-    [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    internal class MMDeviceEnumeratorComObject
-    {
-    }
-
-    public sealed class AudioEndpointResult
-    {
-        public string EndpointId { get; set; }
-        public bool Changed { get; set; }
-    }
-
-    public static class AudioEndpointEffects
-    {
-        private const uint STGM_READWRITE = 0x00000002;
-        private const uint ENDPOINT_SYSFX_DISABLED = 1;
-        private const ushort VT_UI4 = 19;
-
-        public static AudioEndpointResult EnsureDefaultRenderEndpointDisabled(int roleValue)
-        {
-            IMMDeviceEnumerator enumerator = null;
-            IMMDevice device = null;
-            IPropertyStore store = null;
-
-            try
-            {
-                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
-
-                int hr = enumerator.GetDefaultAudioEndpoint(
-                    EDataFlow.eRender,
-                    (ERole)roleValue,
-                    out device);
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                string endpointId;
-                hr = device.GetId(out endpointId);
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                hr = device.OpenPropertyStore(STGM_READWRITE, out store);
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                PROPERTYKEY disableSysFx = new PROPERTYKEY(
-                    new Guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"),
-                    5);
-
-                PROPVARIANT current;
-                hr = store.GetValue(ref disableSysFx, out current);
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                if (current.vt == VT_UI4 && current.uintValue == ENDPOINT_SYSFX_DISABLED)
-                {
-                    return new AudioEndpointResult
-                    {
-                        EndpointId = endpointId,
-                        Changed = false
-                    };
-                }
-
-                PROPVARIANT disabled = PROPVARIANT.FromUInt32(ENDPOINT_SYSFX_DISABLED);
-                hr = store.SetValue(ref disableSysFx, ref disabled);
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                hr = store.Commit();
-                if (hr != 0)
-                    Marshal.ThrowExceptionForHR(hr);
-
-                return new AudioEndpointResult
-                {
-                    EndpointId = endpointId,
-                    Changed = true
-                };
-            }
-            finally
-            {
-                if (store != null && Marshal.IsComObject(store))
-                    Marshal.FinalReleaseComObject(store);
-                if (device != null && Marshal.IsComObject(device))
-                    Marshal.FinalReleaseComObject(device);
-                if (enumerator != null && Marshal.IsComObject(enumerator))
-                    Marshal.FinalReleaseComObject(enumerator);
-            }
-        }
-    }
-}
-'@
-    }
-
-    $ConfiguredEndpoints = New-Object 'System.Collections.Generic.HashSet[string]'
-
-    # Apply to the default render endpoint for Console, Multimedia and
-    # Communications roles. These commonly resolve to the same device; the set
-    # only suppresses duplicate log output. Capture/microphone APOs are untouched.
-    foreach ($Role in @(0, 1, 2)) {
-        try {
-            $Result = [Cs2GamingBaselineV100.AudioEndpointEffects]::EnsureDefaultRenderEndpointDisabled($Role)
-            if ($ConfiguredEndpoints.Add($Result.EndpointId)) {
-                if ($Result.Changed) {
-                    Write-Host "[APPLIED] Audio enhancements disabled: $($Result.EndpointId)"
-                }
-                else {
-                    Write-Host "[UNCHANGED] Audio enhancements already disabled: $($Result.EndpointId)"
-                }
-            }
-        }
-        catch {
-            Write-Warning "Could not disable audio enhancements for render role ${Role}: $($_.Exception.Message)"
-        }
-    }
-}
-
-function Remove-ProvisionedAppxPackageIfPresent {
-    [CmdletBinding()]
-    param (
-        [Parameter(Mandatory)] [string]$Name
-    )
-
-    try {
-        $Packages = @(
-            Get-AppxProvisionedPackage -Online -ErrorAction Stop |
-                Where-Object { $_.DisplayName -eq $Name }
-        )
-    }
-    catch {
-        Write-Warning "Could not enumerate provisioned AppX packages while checking '$Name': $($_.Exception.Message)"
-        return
-    }
-
-    foreach ($Package in $Packages) {
-        try {
-            Remove-AppxProvisionedPackage `
-                -Online `
-                -AllUsers `
-                -PackageName $Package.PackageName `
-                -ErrorAction Stop | Out-Null
-            Write-Host "[DEPROVISIONED] AppX: $Name"
-        }
-        catch {
-            Write-Warning "Failed to deprovision AppX '$Name': $($_.Exception.Message)"
-        }
-    }
 }
 
 function Uninstall-OneDriveIfPresent {
@@ -1061,38 +690,10 @@ try {
     # Use an opaque, consistent shell appearance. This is a visual baseline, not
     # an FPS optimization claim.
     Set-RegistryDword -Path $PersonalizePath -Name 'EnableTransparency' -Value 0
-    Set-RegistryDword `
-        -Path 'HKCU:\Control Panel\Desktop' `
-        -Name 'AutoColorization' `
-        -Value 0
-
-    # Keep a deterministic black desktop and block wallpaper replacement while
-    # leaving themes and desktop system-icon controls otherwise untouched.
+    # Show ordinary hidden files and file extensions; preserve other Explorer settings.
     Set-DesktopWallpaperBlack
-
-    # Preserve centered alignment, Search, Task View and every other taskbar pin.
-    # Remove only Edge/Store pins plus the Edge desktop shortcut.
-    Remove-EdgeAndStoreShellShortcuts
-
-    # Technical Explorer baseline: show ordinary hidden files and always show
-    # extensions, but keep protected operating-system objects hidden to avoid
-    # shell/junction/desktop.ini noise. Keep item-selection checkboxes off.
     Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'Hidden' -Value 1
     Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'HideFileExt' -Value 0
-    Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'ShowSuperHidden' -Value 0
-    Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'AutoCheckSelect' -Value 0
-
-    # Windows 11 already provides Open in Terminal. Remove the custom v1.0.1
-    # PowerShell shell verb if this script is being run as an upgrade.
-    Remove-LegacyOpenPowerShellHereContextMenu
-
-    # Reduce Start recommendation content without replacing/pinning the Start
-    # layout or mutating Explorer's internal binary state.
-    Set-RegistryDword `
-        -Path $ExplorerAdvancedPath `
-        -Name 'Start_IrisRecommendations' `
-        -Value 0
-
     # ========================================================================
     # 02 - CONSUMER BACKGROUND FEATURES
     # ========================================================================
@@ -1107,13 +708,6 @@ try {
     Set-RegistryDword `
         -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' `
         -Name 'EnableDynamicContentInWSB' `
-        -Value 0
-
-    # Prevent Settings from contacting Microsoft content services for online
-    # tips/help. Supported on Windows 11 Pro; this does not alter servicing.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' `
-        -Name 'AllowOnlineTips' `
         -Value 0
 
     # Disable application toast notifications.
@@ -1137,31 +731,6 @@ try {
         -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' `
         -Name 'EnableActivityFeed' `
         -Value 0
-
-    # Dedicated appliance: prevent Microsoft-account Windows settings from
-    # roaming to or from this PC. This blocks cloud state from silently changing
-    # the CS2 baseline while preserving local settings and Microsoft-account sign-in.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' `
-        -Name 'DisableSettingSync' `
-        -Value 2
-
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' `
-        -Name 'DisableSettingSyncUserOverride' `
-        -Value 1
-
-    # Reduce promotional/suggestion content using only Windows 11 Pro-supported
-    # Cloud Content policies. Do not use Enterprise-only blanket Spotlight policy.
-    Set-RegistryDword `
-        -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' `
-        -Name 'DisableThirdPartySuggestions' `
-        -Value 1
-
-    Set-RegistryDword `
-        -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' `
-        -Name 'DisableTailoredExperiencesWithDiagnosticData' `
-        -Value 1
 
     # Gaming desktop does not use location or Find My Device.
     Set-RegistryDword `
@@ -1190,62 +759,8 @@ try {
         -Name 'BackgroundModeEnabled' `
         -Value 0
 
-    # This dedicated system does not use Windows Dynamic Lighting. Disable only
-    # the current user's orchestration switch; do not disable LampArray HID
-    # devices or any other RGB/peripheral controller.
-    Set-RegistryDword `
-        -Path 'HKCU:\Software\Microsoft\Lighting' `
-        -Name 'AmbientLightingEnabled' `
-        -Value 0
-
     # ========================================================================
-    # 04 - DIAGNOSTICS / SERVICE TOPOLOGY
-    # ========================================================================
-
-    # Keep Windows Search in its stock service configuration. The indexer has
-    # built-in activity backoff and is paused by Game Mode; disabling WSearch
-    # would change service/search dependency behavior for little gameplay gain.
-    # Do not copy Atlas's custom minimal-index crawl-scope rewrite either.
-
-    # Preserve Windows diagnostics/service topology. Force Required diagnostic
-    # data only; do not disable DiagTrack, Windows Error Reporting, Compatibility
-    # Appraiser or diagnostic scheduled tasks. At Required data level, separate
-    # optional dump/log-limiting policies add no useful baseline behavior.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' `
-        -Name 'AllowTelemetry' `
-        -Value 1
-
-    # If Logitech's optional Dynamic Lighting integration is installed, stop
-    # and disable only its exact LampArray service. Logitech HID/LIGHTSPEED and
-    # every other peripheral service/controller remain untouched.
-    $LogitechLampArrayService = Get-CimInstance `
-        -ClassName Win32_Service `
-        -Filter "Name='logi_lamparray_service'" `
-        -ErrorAction SilentlyContinue
-
-    if ($null -ne $LogitechLampArrayService) {
-        if ([string]$LogitechLampArrayService.State -ne 'Stopped') {
-            Stop-Service `
-                -Name 'logi_lamparray_service' `
-                -ErrorAction Stop
-            Write-Host '[APPLIED] Stopped service: logi_lamparray_service'
-        }
-
-        if ([string]$LogitechLampArrayService.StartMode -ne 'Disabled') {
-            Set-Service `
-                -Name 'logi_lamparray_service' `
-                -StartupType Disabled `
-                -ErrorAction Stop
-            Write-Host '[APPLIED] Disabled service: logi_lamparray_service'
-        }
-    }
-
-    # Preserve the BcastDVRUserService per-user service template at its stock
-    # Manual/triggered configuration.
-
-    # ========================================================================
-    # 05 - GAMING
+    # 04 - GAMING
     # ========================================================================
 
     # Preserve Windows Game Bar and Game DVR/capture at default or user-selected
@@ -1254,7 +769,7 @@ try {
     # Intentionally leave Game Mode at Windows default / user-selected state.
 
     # ========================================================================
-    # 06 - POWER / BOOT BEHAVIOR
+    # 05 - POWER / BOOT BEHAVIOR
     # ========================================================================
 
     # Leave Fullscreen Optimizations on Windows stock behavior. Do not write a
@@ -1268,7 +783,7 @@ try {
         -Value 0
 
     # ========================================================================
-    # 07 - INPUT
+    # 06 - INPUT
     # ========================================================================
 
     # 1600-DPI desktop baseline:
@@ -1289,15 +804,7 @@ try {
     Clear-AccessibilityHotkeyFlag -Path 'HKCU:\Control Panel\Accessibility\Keyboard Response'
 
     # ========================================================================
-    # 08 - AUDIO
-    # ========================================================================
-
-    # Disable local/global system-effect APOs on the current default playback
-    # endpoints. Keep capture/microphone effects untouched for FACEIT voice use.
-    Disable-DefaultRenderAudioEnhancements
-
-    # ========================================================================
-    # 09 - NETWORK
+    # 07 - NETWORK
     # ========================================================================
 
     # Disable IEEE 802.3az Energy Efficient Ethernet on physical NICs whose
@@ -1308,120 +815,28 @@ try {
     Disable-EnergyEfficientEthernet
 
     # ========================================================================
-    # 10 - UPDATE / DRIVER DELIVERY
+    # 08 - APP CLEANUP
     # ========================================================================
 
-    # Windows Update / Store / Delivery Optimization policy is centralized in:
-    #   PostFormat-Policy-Baseline-v1.ps1
-    #
-    # This core CS2 baseline intentionally does NOT exclude Windows Update driver
-    # delivery. The policy layer freezes normal OS/security/feature updating while
-    # keeping a read-only Windows Update driver-catalog scan every other week.
-    # Windows Update, BITS, Update Orchestrator, WaaSMedic and servicing topology
-    # remain stock.
-
-    # Prevent device metadata from pulling companion applications automatically.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Device Metadata' `
-        -Name 'PreventDeviceMetadataFromNetwork' `
-        -Value 1
-
-    # Dedicated appliance: prevent Microsoft Store installs from being pushed to
-    # this PC from another device or the Store website.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\PushToInstall' `
-        -Name 'DisablePushToInstall' `
-        -Value 1
-
-    # Do not let Windows automatically archive infrequently used Store apps.
-    # This preserves package state without deleting Store/AppX servicing.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' `
-        -Name 'AllowAutomaticAppArchiving' `
-        -Value 0
-
-    # ========================================================================
-    # 11 - APP CLEANUP
-    # ========================================================================
-
-    # Exact-name AppX removal is current-user-only by default. The sole
-    # provisioning exception is New Outlook below, using Microsoft's supported
-    # deprovisioning path. No WindowsApps ACL or component-store surgery.
+    # Remove only these casual games from the current gaming account.
     $GamingDebloatAppx = @(
-        # Communication / consumer / productivity
-        'Clipchamp.Clipchamp',
-        'Microsoft.OutlookForWindows',
-        'MicrosoftTeams',
-        'MSTeams',
-        'Microsoft.YourPhone',
-        'Microsoft.PowerAutomateDesktop',
-        'Microsoft.MicrosoftOfficeHub',
-        'Microsoft.Office.OneNote',
-        'Microsoft.Office.Sway',
-        'Microsoft.Todos',
         'Microsoft.MicrosoftSolitaireCollection',
-        'Microsoft.News',
-        'Microsoft.BingNews',
-        'Microsoft.BingWeather',
-        'Microsoft.Windows.DevHome',
-        'Microsoft.Copilot',
-        'Microsoft.Windows.AIHub',
-        'Microsoft.PCManager',
-        'Microsoft.M365Companions',
-
-        # Retired / legacy
-        'Microsoft.549981C3F5F10',
-        'Microsoft.SkypeApp',
-
-        'Microsoft.3DBuilder',
-        'Microsoft.Microsoft3DViewer',
-        'Microsoft.Print3D',
-        'Microsoft.MixedReality.Portal',
-        'Microsoft.BingFinance',
-        'Microsoft.BingSports',
-        'Microsoft.BingTravel',
-        'Microsoft.BingFoodAndDrink',
-        'Microsoft.BingHealthAndFitness',
-        'Microsoft.WindowsMaps',
-        'Microsoft.WindowsFeedbackHub',
-        'Microsoft.WindowsSoundRecorder',
-        'Microsoft.ZuneVideo',
-        'MicrosoftCorporationII.MicrosoftFamily',
-        'MicrosoftCorporationII.QuickAssist',
-
-        # Common promotional / third-party provisioned user apps, if present
         'king.com.CandyCrushSaga',
         'king.com.CandyCrushSodaSaga',
-        'king.com.BubbleWitch3Saga',
-        'BytedancePte.Ltd.TikTok',
-        'Facebook.Instagram',
-        'FACEBOOK.FACEBOOK',
-        'LinkedInforWindows',
-        'Amazon.com.Amazon',
-        'AmazonVideo.PrimeVideo',
-        'Disney.37853FC22B2CE',
-        '4DF9E0F8.Netflix'
+        'king.com.BubbleWitch3Saga'
     )
 
     foreach ($App in $GamingDebloatAppx) {
         Remove-CurrentUserAppxPackage -Name $App
     }
 
-    # New Outlook is provisioned by current Windows 11 builds. Microsoft
-    # explicitly supports deprovisioning it, and current servicing respects this
-    # state instead of reinstalling the package after normal Windows updates.
-    Remove-ProvisionedAppxPackageIfPresent -Name 'Microsoft.OutlookForWindows'
-
     # OneDrive is a standalone sync client. Prefer its own Windows-shipped
     # uninstaller and use WinGet only as a fallback; do not delete WinSxS/CBS or
     # residual registry/component-store state by hand.
     Uninstall-OneDriveIfPresent
 
-    # Copilot Store package fallback (the AppX package is also handled above).
-    Remove-WinGetPackageIfPresent -Id 'XP9CXNGPPJ97XX'
-
     # ========================================================================
-    # 12 - MEASUREMENT-ONLY CANDIDATES (NOT APPLIED BY DEFAULT)
+    # 09 - MEASUREMENT-ONLY CANDIDATES (NOT APPLIED BY DEFAULT)
     # ========================================================================
     # Energy Efficient Ethernet (*EEE) is now part of the production baseline.
     # It is applied above only through the supported NetAdapter advanced-property
@@ -1488,8 +903,7 @@ try {
     #   this baseline: Steam is the required launcher for the only game workload,
     #   and choosing whether it starts at logon or manually is workflow policy,
     #   not an in-match performance requirement.
-    # - Global LetAppsRunInBackground=2 remains rejected; unwanted AppX packages
-    #   are removed selectively instead of globally denying packaged-app activity.
+    # - Global LetAppsRunInBackground=2 remains rejected.
 
     # BoringBoredom/PC-Optimization-Hub notes:
     # - Do NOT implement a generic third-party startup/service/driver disable list.
@@ -1515,11 +929,7 @@ try {
     # ChrisTitusTech/winutil notes:
     # - Windows Update / Delivery Optimization / Store auto-update policy is
     #   centralized in PostFormat-Policy-Baseline-v1.ps1. This core baseline
-    #   keeps only selective device-metadata/app-state controls; do not duplicate
-    #   WinUtil's broader presets here.
-    # - DisablePushToInstall=1 is carried above as a supported Windows 11 Pro
-    #   drift-prevention policy. It blocks remote/web Store pushes without removing
-    #   Microsoft Store or changing AppX servicing.
+    #   does not override device-metadata or app-state controls.
     # - Keep Game Mode at fresh-Windows/user state instead of forcing registry
     #   values just to mirror WinUtil's toggle. IPv4 preference remains problem-
     #   specific only; Enterprise-only consumer-content policy is not used on Pro.
@@ -1534,16 +944,14 @@ try {
     # - AUOptions/deferral/pause-date controls are intentionally absent here.
     #   The separate policy layer freezes normal OS/security/feature updating
     #   while retaining a read-only driver-catalog scan every other week.
-    # - AllowAutomaticAppArchiving=0 is carried above through the documented
-    #   App Package Deployment policy to prevent automatic app-state changes.
+    # - Automatic app archiving is left at the Windows/user-selected state.
     # - Atlas global background-app deny, FTH disable, service-host regrouping,
     #   MMCSS=10, Win32PrioritySeparation and driver-registry network bundle are
     #   intentionally absent.
     #
     # ReviOS / meetrevision notes:
-    # - Delivery Optimization HTTP-only/no-peering and Fast Startup OFF are
-    #   already applied above; do not duplicate their broader update/hibernate
-    #   bundles.
+    # - Fast Startup OFF is applied above; Delivery Optimization is handled
+    #   by the separate policy layer.
     # - TCP congestion-provider reset is intentionally absent on a stock install.
     #   Do not cargo-cult BBR/BBR2/CUBIC overrides for CS2; leave Windows TCP
     #   profile selection stock unless a prior custom provider is actually found.
@@ -1557,7 +965,7 @@ try {
     #   than AI/CBS component stripping.
 
     # ========================================================================
-    # 13 - INTENTIONALLY PRESERVED
+    # 10 - INTENTIONALLY PRESERVED
     # ========================================================================
     # - Current-user targeting is guarded against elevation under a different
     #   administrator account; HKCU/AppX changes must hit the gaming user profile.
@@ -1566,7 +974,7 @@ try {
     # - AppX deployment framework needed for Windows servicing
     # - WebView2 / Windows App Runtime / VCLibs / UI.Xaml frameworks
     # - Defender / Security Center service topology; protection policy is handled by PostFormat-Policy-Baseline-v1.ps1
-    # - DiagTrack / Windows Error Reporting service topology; diagnostic data is policy-limited
+    # - DiagTrack / Windows Error Reporting and diagnostic-data policy
     # - Compatibility Appraiser / diagnostic / CEIP scheduled-task topology
     # - BcastDVRUserService service template and user-selected capture state
     # - SysMain / Prefetch / Memory Compression
@@ -1576,7 +984,7 @@ try {
     # - Processor Scheduling / Win32PrioritySeparation (stock Programs/default)
     # - Virtual memory/pagefile policy (stock system-managed/default)
     # - Secure Boot / TPM / SVM / IOMMU / VBS / HVCI security chain
-    # - Audio capture/microphone APO configuration
+    # - Audio playback and capture/microphone APO configuration
     # - CPU idle states / core parking / SMT
     # - Timer / HPET / BCD timekeeping behavior remains untouched at fresh-stock defaults
     # - MSI/IRQ affinity / XHCI IMOD / ResourcePolicyStore tweaks
