@@ -3,15 +3,11 @@
 #
 # Changes:
 #   - Energy Efficient Ethernet       -> Disabled
-#   - DMA Coalescing                  -> Disabled, if exposed
-#   - Flow Control                    -> Tx & Rx Disabled
-#   - Reduce Speed On Power Down      -> Disabled, if exposed
-#   - Ultra Low Power Mode            -> Disabled, if exposed
-#   - Idle power down restriction     -> Only idle when user isn't present, if exposed
 #   - Allow computer to turn off this device -> Disabled (master checkbox only)
 #   - NetBIOS over TCP/IP             -> Disabled on this I226-V only
 #
 # Does NOT modify:
+#   - DMA Coalescing, Flow Control, Reduce Speed On Power Down, ULP, Idle Restriction
 #   - Selective Suspend, D0 Packet Coalescing, Device Sleep on Disconnect
 #   - ARP/NS offloads, RsnRekey, Wake on Magic Packet/Pattern
 #   - Interrupt Moderation/ITR, RSS, checksum/segmentation offloads
@@ -251,36 +247,6 @@ $null = Set-AdvancedRegistryValueSafely `
     -RegistryValue "0" `
     -DisplayNames @("Energy Efficient Ethernet")
 
-$null = Set-AdvancedRegistryValueSafely `
-    -Label "DMA Coalescing -> Disabled" `
-    -RegistryKeywords @("DMACoalescing") `
-    -RegistryValue "0" `
-    -DisplayNames @("DMA Coalescing")
-
-$null = Set-AdvancedRegistryValueSafely `
-    -Label "Flow Control -> Tx & Rx Disabled" `
-    -RegistryKeywords @("*FlowControl") `
-    -RegistryValue "0" `
-    -DisplayNames @("Flow Control")
-
-$null = Set-AdvancedRegistryValueSafely `
-    -Label "Reduce Speed On Power Down -> Disabled" `
-    -RegistryKeywords @("ReduceSpeedOnPowerDown") `
-    -RegistryValue "0" `
-    -DisplayNames @("Reduce Speed On Power Down", "Reduce Speed on Power Down")
-
-$null = Set-AdvancedRegistryValueSafely `
-    -Label "Ultra Low Power Mode -> Disabled" `
-    -RegistryKeywords @("ULPMode") `
-    -RegistryValue "0" `
-    -DisplayNames @("Ultra Low Power Mode")
-
-$null = Set-AdvancedRegistryValueSafely `
-    -Label "Idle power down restriction -> Only idle when user isn't present" `
-    -RegistryKeywords @("*IdleRestriction") `
-    -RegistryValue "1" `
-    -DisplayNames @("Idle power down restriction")
-
 # Preserve the previous Device Manager master power-off checkbox without blanket PM disable.
 Ensure-I226MasterPowerDisabled
 
@@ -363,6 +329,7 @@ if ($netbiosCfg.Count -eq 1) {
     Write-Host ("NetBIOS over TCP/IP : {0}" -f $netbiosState)
 }
 
+Write-Host "DMA Coalescing / Flow Control / Reduce Speed On Power Down / ULP / Idle Restriction were NOT modified." -ForegroundColor Yellow
 Write-Host "Interrupt Moderation / ITR were NOT modified." -ForegroundColor Yellow
 Write-Host "RSS / checksum offloads / LSO / Speed & Duplex were NOT modified." -ForegroundColor Yellow
 Write-Host "Selective Suspend and subordinate NDIS PM features were NOT modified." -ForegroundColor Yellow
