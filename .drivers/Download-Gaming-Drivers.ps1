@@ -21,7 +21,6 @@ $LogRoot = Join-Path $PackRoot 'Logs\Drivers'
 $NvidiaTargetHardwareRegex = '^PCI\\VEN_10DE&DEV_220A(?:&|$)'
 $AsusSupportUrl = 'https://www.asus.com/us/supportonly/rog%20strix%20b850-i%20gaming%20wifi/helpdesk_download/'
 $AmdChipsetPage = 'https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/b850.html'
-$AmdIgpuPage = 'https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-9000-series/amd-ryzen-7-9800x3d.html'
 $NvidiaLookupBase = 'https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php'
 $MonitorPackageRelativePath = 'Assets\Monitor\XL2566X+_WHQL dirver_V001_Windows_240605180238.7z'
 $MonitorPackagePath = Join-Path $ScriptRoot $MonitorPackageRelativePath
@@ -568,44 +567,6 @@ function Resolve-AsusPackage {
     }
 }
 
-function Resolve-AmdIgpuRecommendedLatest {
-    $html = Get-OfficialPage -Url $AmdIgpuPage
-
-    $m = [regex]::Match(
-        $html,
-        '(?is)Adrenalin\s+([0-9]+\.[0-9]+\.[0-9]+)\s*\(WHQL\s+Recommended\)'
-    )
-
-    if (-not $m.Success) {
-        throw 'Could not resolve AMD WHQL Recommended graphics version for Ryzen 7 9800X3D.'
-    }
-
-    $version = $m.Groups[1].Value
-
-    $urls = @(
-        [regex]::Matches(
-            $html,
-            '(?i)https://drivers\.amd\.com/[^"''<>\s]+\.exe'
-        ) |
-        ForEach-Object { $_.Value } |
-        Where-Object {
-            $_ -match '(?i)whql-amd-software-adrenalin-edition' -and
-            $_ -match [regex]::Escape($version)
-        } |
-        Select-Object -Unique
-    )
-
-    if ($urls.Count -eq 0) {
-        throw "AMD did not publish a direct WHQL Recommended download link for $version on the 9800X3D page."
-    }
-
-    return [pscustomobject]@{
-        Version = $version
-        Urls    = $urls
-        Referer = $AmdIgpuPage
-    }
-}
-
 function Expand-ArchiveWithWindowsTar {
     param(
         [Parameter(Mandatory)][string]$Archive,
@@ -622,9 +583,7 @@ function Expand-ArchiveWithWindowsTar {
     }
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
 
-    # Current Windows tar is bsdtar/libarchive and supports .7z archives. AMD's
-    # package is tested as an archive first; if the SFX wrapper is not readable,
-    # caller can use the ASUS OEM VGA fallback instead of guessing.
+    # Current Windows tar is bsdtar/libarchive and supports .7z archives.
     & $tar -tf $Archive *> $null
     if ($LASTEXITCODE -ne 0) {
         Remove-Item -LiteralPath $Destination -Recurse -Force -ErrorAction SilentlyContinue
@@ -803,27 +762,6 @@ try {
         if(-not $inf -or $inf.Provider -notmatch '(?i)Realtek') {throw 'Realtek UCM INF/provider not matched.'}
       }
       Save-DriverReady 'Realtek UCM' $pkg.Version $p $pkg.Url 'Install matching UCM INF manually from Work\\Drivers\\Extracted; verify device.'
-    }
-  }
-  Invoke-DriverDownloadStep 'AMD 9800X3D iGPU' {
-    $devices=@(Get-PresentDeviceByHardwareRegex -HardwareRegex '^PCI\\VEN_1002&DEV_13C0(?:&|$)')
-    if($devices.Count -eq 0) {
-      $script:Rows.Add([pscustomobject]@{Component='AMD 9800X3D iGPU';Status='NOT PRESENT';Version='';File='';SHA256='';Source='';ManualInstructions='No matching AMD display device; skip.'})
-    } else {
-      $pkg=Resolve-AmdIgpuRecommendedLatest
-      $success=$false
-      foreach($url in @($pkg.Urls)) {
-        try {
-          $p=Join-Path $DownloadRoot ("AMD-iGPU-WHQL-{0}.exe" -f $pkg.Version)
-          Download-OfficialFile -Url $url -Destination $p -Referer $pkg.Referer
-          Assert-AuthenticodePublisher -Path $p -PublisherRegex '(?i)Advanced Micro Devices|AMD'
-          Register-SignedDownloadCache -Path $p -Url $url
-          Save-DriverReady 'AMD 9800X3D iGPU' $pkg.Version $p $url 'Official AMD Adrenalin container; DO NOT run full setup if driver-only is desired. Extract, select matching Display INF manually; otherwise defer.'
-          $success=$true
-          break
-        } catch { Write-Warning $_.Exception.Message }
-      }
-      if(-not $success) {throw 'No signed official AMD Recommended iGPU package could be resolved.'}
     }
   }
   Invoke-DriverDownloadStep 'NVIDIA RTX 3080 GRD' {
