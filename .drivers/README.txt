@@ -14,10 +14,9 @@ FAILED durumundaki paket kurulum için hazır değil.
 Manuel kurulum sırası:
 1. AMD chipset
 2. Intel I226-V LAN
-3. Realtek UCM (eşleşen ACPI device varsa)
-4. NVIDIA RTX 3080 WHQL graphics-only
-5. ZOWIE XL2566X+ WHQL monitor INF
-6. NVIDIA driver + reboot sonrasında:
+3. NVIDIA RTX 3080 WHQL graphics-only
+4. ZOWIE XL2566X+ WHQL monitor INF
+5. NVIDIA driver + reboot sonrasında:
    Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd
 
 ENGLISH
@@ -30,7 +29,7 @@ This script downloads and verifies hardware-matched packages; installation
 remains manual. Review Downloads\Drivers\DRIVER_MANUAL_INSTALL_ORDER.csv.
 A FAILED package is not ready for installation.
 
-Manual order: AMD chipset, I226-V LAN, Realtek UCM when present,
+Manual order: AMD chipset, I226-V LAN,
 NVIDIA graphics-only WHQL, ZOWIE monitor INF,
 then the NVIDIA Control Panel CMD after installing the driver and rebooting.
 
