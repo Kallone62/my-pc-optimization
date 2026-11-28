@@ -26,12 +26,11 @@ Sonuç: `Downloads\Drivers\DRIVER_MANUAL_INSTALL_ORDER.csv`.
 1. AMD chipset
 2. Intel I226-V LAN
 3. Realtek UCM — eşleşen ACPI device varsa
-4. AMD iGPU — ayrı bir iGPU-driver baseline'ı test edilecekse
-5. NVIDIA WHQL — graphics-only
-6. ZOWIE XL2566X+ WHQL monitor INF
-7. NVIDIA driver kurulumu ve reboot sonrasında `Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd`
+4. NVIDIA WHQL — graphics-only
+5. ZOWIE XL2566X+ WHQL monitor INF
+6. NVIDIA driver kurulumu ve reboot sonrasında `Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd`
 
-ASUS paketlerinin SHA-256'sı resmî kayıtla karşılaştırılıyor; AMD/NVIDIA EXE'lerinde publisher signature, monitör arşivinde sabit SHA-256 ve catalog doğrulanıyor. AMD Adrenalin EXE'si doğrudan driver-only INF değildir; iGPU için gerçek hardware ID/INF eşleşmesini kontrol ederim.
+ASUS paketlerinin SHA-256'sı resmî kayıtla karşılaştırılıyor; AMD/NVIDIA EXE'lerinde publisher signature, monitör arşivinde sabit SHA-256 ve catalog doğrulanıyor.
 
 Temiz Windows'ta I226-V internet bağlantısı henüz yoksa önceden hazırlanmış güvenilir LAN INF ile bağlantı kurulabilir.
 
@@ -68,9 +67,9 @@ Packages are checked using SHA-256, Authenticode signatures, vendor hashes and c
 
 Run `.drivers\Download_Gaming_Drivers.cmd` for the B850-I / 9800X3D / RTX 3080 (PCI DEV_220A) configuration. Review `Downloads\Drivers\DRIVER_MANUAL_INSTALL_ORDER.csv`.
 
-Manual order: **AMD chipset → Intel I226-V → Realtek UCM (matching ACPI device) → optional, separately tested AMD iGPU driver → NVIDIA WHQL graphics-only → ZOWIE monitor INF → NVIDIA Control Panel after reboot**.
+Manual order: **AMD chipset → Intel I226-V → Realtek UCM (matching ACPI device) → NVIDIA WHQL graphics-only → ZOWIE monitor INF → NVIDIA Control Panel after reboot**.
 
-ASUS downloads use vendor SHA-256 records; AMD/NVIDIA EXEs require valid publisher signatures; the monitor package uses a pinned SHA-256 and catalog check. AMD Adrenalin EXE is not a ready-to-install driver-only INF. If Windows lacks an Ethernet driver after installation, bootstrap I226-V with a previously verified LAN INF.
+ASUS downloads use vendor SHA-256 records; AMD/NVIDIA EXEs require valid publisher signatures; the monitor package uses a pinned SHA-256 and catalog check. If Windows lacks an Ethernet driver after installation, bootstrap I226-V with a previously verified LAN INF.
 
 ### Applications
 
