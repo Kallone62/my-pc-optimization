@@ -747,23 +747,6 @@ try {
     if(-not $inf -or $inf.Provider -notmatch '(?i)Intel') { throw 'No exact I226-V Intel INF match found in verified ASUS package.' }
     Save-DriverReady 'Intel I226-V LAN' $pkg.Version $p $pkg.Url ("Manual Device Manager INF: {0} ; DriverVer {1}" -f $inf.Path,$inf.Version)
   }
-  Invoke-DriverDownloadStep 'Realtek UCM' {
-    $devices=@(Get-PresentDeviceByHardwareRegex -HardwareRegex '^ACPI\\RTK5452')
-    if($devices.Count -eq 0) {
-      $script:Rows.Add([pscustomobject]@{Component='Realtek UCM';Status='NOT PRESENT';Version='';File='';SHA256='';Source='';ManualInstructions='Exact ACPI RTK5452 device not present; skip.'})
-    } else {
-      $pkg=Resolve-AsusPackage -TitleRegex '(?i)Realtek\s+UCM\s+driver'
-      $p=Join-Path $DownloadRoot ("ASUS-Realtek-UCM-{0}.zip" -f $pkg.Version)
-      Download-OfficialFile -Url $pkg.Url -Destination $p -Referer $pkg.Referer -ExpectedSha256 $pkg.Sha256
-      $unpack=Join-Path $ExtractRoot ("Realtek-UCM-{0}" -f $pkg.Version)
-      Expand-ZipFresh -Zip $p -Destination $unpack
-      foreach($dev in $devices) {
-        $inf=Find-MatchingInf -RootFolder $unpack -HardwareIds $dev.HardwareIds
-        if(-not $inf -or $inf.Provider -notmatch '(?i)Realtek') {throw 'Realtek UCM INF/provider not matched.'}
-      }
-      Save-DriverReady 'Realtek UCM' $pkg.Version $p $pkg.Url 'Install matching UCM INF manually from Work\\Drivers\\Extracted; verify device.'
-    }
-  }
   Invoke-DriverDownloadStep 'NVIDIA RTX 3080 GRD' {
     $pkg=Resolve-NvidiaLatestGameReady
     $p=Join-Path $DownloadRoot ("NVIDIA-GRD-{0}.exe" -f $pkg.Version)
