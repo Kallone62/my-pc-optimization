@@ -190,6 +190,9 @@ jobs:
           retry, resume ve doğrulanmış dosyayı tekrar kullanma.
           - WinGet için geçici WinINet backend seçimi ve ayar restore/backup.
           - TechPowerUp Visual C++ All-in-One ve DirectX web installer.
+          - AMD iGPU ve Realtek UCM driver indirmeleri kaldırıldı.
+          - Windows/CS2 baseline sadeleştirildi; otomatik cihaz devre dışı bırakma kaldırıldı.
+          - I226-V baseline EEE, cihaz güç izni ve NetBIOS ile sınırlandırıldı.
           - Önceki sistemin BIOS export'ları arşivde korunuyor.
           
           Driver/app downloader'ları paketleri indirir ve doğrular; kurmaz.
@@ -203,6 +206,9 @@ jobs:
           Changes since v0.1: shared HTTPS downloader with retry, resume and
           verified-cache reuse; temporary WinINet backend for WinGet;
           TechPowerUp Visual C++ bundle and DirectX web installer.
+          AMD iGPU and Realtek UCM driver downloads removed; simplified Windows/CS2
+          baseline, no automatic device disabling; I226-V baseline limited to EEE,
+          device power permission and NetBIOS.
           The previous platform's BIOS exports remain archived.
           
           Downloaders verify packages without installing them. The Windows/CS2
@@ -211,6 +217,7 @@ jobs:
           validation remains separate.
           Setup: INSTALL_README.txt inside the ZIP.
           NOTES
+          printf '\nPackage source commit: `%s`\n' "$GITHUB_SHA" >> /tmp/ssd-setup-release-notes.md
           if gh release view v0.2 >/dev/null 2>&1; then
             gh release upload v0.2 dist/SSD_Setup_v0.2.zip --clobber
             if gh release view v0.2 --json assets --jq '.assets[].name' | grep -Fxq SSD_Setup_v0.2_SHA256SUMS.txt; then
