@@ -4,10 +4,11 @@
 .SYNOPSIS
     Personal Windows 11 preferences for the CS2 gaming account.
 .DESCRIPTION
-    Keeps Windows, drivers, networking, power, security, services, updates and
-    gaming infrastructure at their existing/default settings. Applies only
-    user-interface and desktop input preferences plus exact casual-game and
-    OneDrive removal. Does not restore changes made by older scripts.
+    Applies personal user-interface and desktop input preferences, exact
+    casual-game and OneDrive removal, and disables Energy Efficient Ethernet
+    on physical adapters exposing *EEE. Other networking, power, security,
+    services, updates and gaming infrastructure remain untouched.
+    Does not restore changes made by older scripts.
 #>
 
 # ---------------------------------------------------------------------------
@@ -324,6 +325,77 @@ namespace Cs2GamingBaselineV106
     }
 }
 
+function Disable-EnergyEfficientEthernet {
+    [CmdletBinding()]
+    param ()
+
+    # *EEE is the standardized NDIS/NetAdapterCx keyword for IEEE 802.3az
+    # Energy Efficient Ethernet. Apply only when the installed NIC driver
+    # explicitly exposes this property; never manufacture hidden driver values.
+    $RequiredCommands = @(
+        'Get-NetAdapter',
+        'Get-NetAdapterAdvancedProperty',
+        'Set-NetAdapterAdvancedProperty'
+    )
+
+    foreach ($CommandName in $RequiredCommands) {
+        if (-not (Get-Command -Name $CommandName -ErrorAction SilentlyContinue)) {
+            Write-Warning "NetAdapter cmdlet '$CommandName' is unavailable; skipped Energy Efficient Ethernet configuration."
+            return
+        }
+    }
+
+    $PhysicalAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop)
+    $MatchedAdapters = 0
+
+    foreach ($Adapter in $PhysicalAdapters) {
+        try {
+            $EeeProperty = @(
+                Get-NetAdapterAdvancedProperty `
+                    -Name $Adapter.Name `
+                    -AllProperties `
+                    -IncludeHidden `
+                    -ErrorAction Stop |
+                    Where-Object { $_.RegistryKeyword -eq '*EEE' }
+            ) | Select-Object -First 1
+        }
+        catch {
+            Write-Warning "Could not query advanced properties for '$($Adapter.Name)': $($_.Exception.Message)"
+            continue
+        }
+
+        if ($null -eq $EeeProperty) {
+            continue
+        }
+
+        $MatchedAdapters++
+        $CurrentValue = @($EeeProperty.RegistryValue) | Select-Object -First 1
+
+        if ([string]$CurrentValue -eq '0') {
+            Write-Host "[UNCHANGED] $($Adapter.Name) :: Energy Efficient Ethernet already disabled"
+            continue
+        }
+
+        try {
+            Set-NetAdapterAdvancedProperty `
+                -InputObject $EeeProperty `
+                -RegistryValue '0' `
+                -NoRestart `
+                -Confirm:$false `
+                -ErrorAction Stop
+
+            Write-Host "[APPLIED] $($Adapter.Name) :: *EEE = 0 (Energy Efficient Ethernet disabled)"
+        }
+        catch {
+            Write-Warning "Failed to disable Energy Efficient Ethernet on '$($Adapter.Name)': $($_.Exception.Message)"
+        }
+    }
+
+    if ($MatchedAdapters -eq 0) {
+        Write-Warning 'No physical network adapter exposed the standardized *EEE property; nothing was changed.'
+    }
+}
+
 function Clear-AccessibilityHotkeyFlag {
     [CmdletBinding()]
     param (
@@ -521,7 +593,13 @@ try {
     Clear-AccessibilityHotkeyFlag -Path 'HKCU:\Control Panel\Accessibility\Keyboard Response'
 
     # ========================================================================
-    # 04 - APP CLEANUP
+    # 04 - NETWORK (EEE ONLY)
+    # ========================================================================
+
+    Disable-EnergyEfficientEthernet
+
+    # ========================================================================
+    # 05 - APP CLEANUP
     # ========================================================================
 
     # Remove only these casual games from the current gaming account.
@@ -542,7 +620,7 @@ try {
     Uninstall-OneDriveIfPresent
 
     Write-Host ''
-    Write-Host '[DONE] Personal Windows preferences applied.' -ForegroundColor Green
+    Write-Host '[DONE] Personal Windows preferences and EEE step completed.' -ForegroundColor Green
     Write-Host 'Sign out or restart to refresh the desktop. Previous optimization settings are not automatically restored.'
     Write-Host "Log: $LogFile"
 }

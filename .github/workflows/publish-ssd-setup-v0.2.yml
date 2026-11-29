@@ -106,7 +106,7 @@ jobs:
              Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd dosyasını çalıştırın.
              Bu araç NVIDIA Control Panel'i Microsoft Store'dan kurar.
           6. İsteğe bağlı Run_CS2_Gaming_Scripts.cmd yalnızca kişisel Windows
-             tercihlerini uygular; sistem optimizasyonu yapmaz.
+             tercihlerini uygular ve desteklenen Ethernet adaptörlerinde EEE'yi kapatır.
           7. Game\autoexec.cfg CS2 konfigürasyonumdur.
           8. Training\KOVAAKS_CS2_STANDARD_V1.zip Apply/Restore scriptlerini içerir.
           9. After Game Update\shadercachereset.bat isteğe bağlı shader cache cleanup aracıdır.
@@ -126,7 +126,7 @@ jobs:
           5. After installing the NVIDIA driver and rebooting, run
              Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd for the Store app.
           6. Optional Run_CS2_Gaming_Scripts.cmd applies personal Windows
-             preferences only. Game\autoexec.cfg holds my CS2 settings.
+             preferences and disables EEE on supported Ethernet adapters. Game\autoexec.cfg holds my CS2 settings.
           7. Training contains KovaaK apply/restore tools; After Game Update
              contains optional shader cache cleanup.
           8. BIOS archives are separated into current B850-I and legacy Z690.
@@ -239,12 +239,12 @@ jobs:
           - TechPowerUp Visual C++ All-in-One ve DirectX web installer.
           - AMD iGPU ve Realtek UCM driver indirmeleri kaldırıldı.
           - Intel I226-V LAN v2.1.5.7 pakete offline kurulum için eklendi (ASUS SHA-256 doğrulamalı).
-          - Standart Windows; yalnızca kişisel kullanım tercihleri uygulanır.
-          - Ağ, güç, cihaz, güvenlik, güncelleme ve arka plan optimizasyonları kaldırıldı.
+          - Standart Windows; kişisel kullanım tercihleri ve EEE kapatma uygulanır.
+          - EEE dışında ağ, güç, cihaz, güvenlik, güncelleme ve arka plan optimizasyonları kaldırıldı.
           - Önceki sistemin BIOS export'ları arşivde korunuyor.
           
           Driver/app downloader'ları paketleri indirir ve doğrular; kurmaz.
-          Windows launcher'ı yalnızca kişisel kullanım tercihlerini uygular.
+          Windows launcher'ı kişisel kullanım tercihlerini uygular ve EEE'yi kapatır.
           D: formatlayan Windows imaging aracı bu ZIP'e dahil değil.
           CI paket bütünlüğünü kontrol eder; Windows/FACEIT canlı testleri ayrı.
           Kurulum: INSTALL_README.txt.
@@ -256,12 +256,12 @@ jobs:
           TechPowerUp Visual C++ bundle and DirectX web installer.
           Offline Intel I226-V LAN v2.1.5.7 included with ASUS SHA-256 verification.
           AMD iGPU and Realtek UCM driver downloads removed; stock Windows with
-          personal preferences only. Network, power, device, security, update and
-          background optimization layers removed.
+          personal preferences and EEE disabled. All other network, power, device,
+          security, update and background optimization layers removed.
           The previous platform's BIOS exports remain archived.
           
           Downloaders verify packages without installing them. The Windows
-          launcher applies personal preferences only. The D:-formatting Windows imaging
+          launcher applies personal preferences and disables EEE. The D:-formatting Windows imaging
           tool is excluded. CI verifies ZIP integrity; Windows/FACEIT runtime
           validation remains separate.
           Setup: INSTALL_README.txt inside the ZIP.

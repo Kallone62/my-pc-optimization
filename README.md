@@ -20,7 +20,7 @@ Donanım upgrade'lerinde aktif baseline'ı yeni sisteme göre güncelleyeceğim.
 
 - **Sürücüler:** `.drivers/Download_Gaming_Drivers.cmd` — uygun paketleri indirir ve doğrular; kurmaz.
 - **Uygulamalar:** `Download_PostFormat_Apps.cmd` — uygulama paketlerini indirir ve doğrular; kurmaz.
-- **Windows kişisel ayarları:** `Run_CS2_Gaming_Scripts.cmd` — yalnızca görünüm, Explorer, bildirimler, masaüstü mouse ve erişilebilirlik tercihleri ile seçili oyunlar ve OneDrive temizliği. Windows, sürücü, ağ, güç, güvenlik ve güncelleme davranışları varsayılan bırakılır.
+- **Windows kişisel ayarları:** `Run_CS2_Gaming_Scripts.cmd` — yalnızca görünüm, Explorer, bildirimler, masaüstü mouse ve erişilebilirlik tercihleri ile seçili oyunlar ve OneDrive temizliği. Tek ağ istisnası EEE'nin kapatılmasıdır; diğer Windows, sürücü, ağ, güç, güvenlik ve güncelleme davranışları varsayılan bırakılır.
 - **Oyun yapılandırması:** `Game/autoexec.cfg` — CS2 ayarlarım.
 
 Download ve doğrulama raporları `Downloads/` altında. Driver ve uygulama kurulumlarını manuel tamamlıyorum.
@@ -47,7 +47,7 @@ Hardware upgrades lead to a new active baseline. Previous settings and test reco
 
 - **Drivers:** `.drivers/Download_Gaming_Drivers.cmd` — downloads and verifies matching packages; does not install them.
 - **Applications:** `Download_PostFormat_Apps.cmd` — downloads and verifies application packages; does not install them.
-- **Personal Windows preferences:** `Run_CS2_Gaming_Scripts.cmd` — only appearance, Explorer, notifications, desktop mouse and accessibility preferences, plus selected casual games and OneDrive removal. Windows, driver, network, power, security and update behavior remain at defaults on a clean installation.
+- **Personal Windows preferences:** `Run_CS2_Gaming_Scripts.cmd` — only appearance, Explorer, notifications, desktop mouse and accessibility preferences, plus selected casual games and OneDrive removal. EEE is the sole network exception (disabled); other Windows, driver, network, power, security and update behavior remains at defaults on a clean installation.
 - **Game configuration:** `Game/autoexec.cfg` — my CS2 settings.
 
 Download and verification reports are under `Downloads/`. I install drivers and applications manually.

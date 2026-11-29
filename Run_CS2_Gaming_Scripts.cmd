@@ -16,11 +16,11 @@ if not exist "%POWERSHELL_EXE%" (
     echo [FAILED] Windows PowerShell 5.1 not found.
     exit /b 3
 )
-echo Applying personal Windows preferences only...
+echo Applying personal Windows preferences and EEE setting...
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%WIN_SCRIPT%"
 set "RC=%ERRORLEVEL%"
 if "%RC%"=="0" (
-    echo [DONE] Personal preferences applied.
+    echo [DONE] Personal preferences and EEE step completed.
 ) else (
     echo [FAILED] Personal preferences script returned %RC%.
 )
