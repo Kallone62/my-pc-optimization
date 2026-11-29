@@ -38,6 +38,46 @@ jobs:
           cp -a Training "$ROOT/Training"
           cp -a .drivers/Assets/Monitor "$ROOT/.drivers/Assets/Monitor"
 
+          # Offline LAN bootstrap: vendor package is downloaded at release build time.
+          ASUS_PAGE='https://www.asus.com/us/supportonly/rog%20strix%20b850-i%20gaming%20wifi/helpdesk_download/'
+          LAN_SHA='2FB2B413219939064263B0AA7D1A02AE1FBF193BACAF40AD10647071CDB160F1'
+          LAN_ZIP="$ROOT/.drivers/Assets/Ethernet/ASUS-Intel-I226-LAN-2.1.5.7.zip"
+          mkdir -p "$(dirname "$LAN_ZIP")"
+          curl --fail --location --retry 3 --max-time 120 -A 'Mozilla/5.0' "$ASUS_PAGE" -o "$RUNNER_TEMP/asus-lan.html"
+          LAN_URL="$(python3 - "$RUNNER_TEMP/asus-lan.html" "$LAN_SHA" <<'PY'
+          import re, sys
+          from pathlib import Path
+          html=Path(sys.argv[1]).read_text(encoding="utf-8")
+          sha=sys.argv[2]
+          pattern=r'(?is)"(?P<file>[^"/\\\r\n]+\.zip)","(?P<ver>[0-9][0-9A-Za-z.\-_]{1,40})","(?P<title>[^"\r\n]{3,300})"(?P<tail>(?:(?!\{"Id":).){0,2000})'
+          urls=set()
+          for m in re.finditer(pattern, html):
+              if m["ver"]!="2.1.5.7" or not re.search(r"Intel\s+I225/I226\s+LAN\s+driver", m["title"], re.I):
+                  continue
+              paths=set(re.findall(r'(?i)"(/pub/ASUS/[^"\r\n]+\.zip)"', m["tail"]))
+              hashes={h.upper() for h in re.findall(r'(?i)"([A-F0-9]{64})"', m["tail"])}
+              if len(paths)==1 and hashes=={sha}:
+                  path=next(iter(paths))
+                  if path.rsplit("/",1)[-1].lower()==m["file"].split("@")[-1].lower():
+                      urls.add("https://dlcdnets.asus.com"+path)
+          assert len(urls)==1, "Pinned ASUS LAN package missing or ambiguous"
+          print(urls.pop())
+          PY
+          )"
+          curl --fail --location --retry 3 --max-time 180 --referer "$ASUS_PAGE" "$LAN_URL" -o "$LAN_ZIP"
+          printf '%s  %s\n' "$LAN_SHA" "$LAN_ZIP" | sha256sum --check
+          python3 - "$LAN_ZIP" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              def matches(n):
+                  raw=z.read(n)
+                  enc="utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                  return r"PCI\VEN_8086&DEV_125C" in raw.decode(enc, errors="replace").upper()
+              assert any(matches(n) for n in z.namelist() if n.lower().endswith(".inf")), "I226-V INF missing"
+              assert any(n.lower().endswith(".cat") for n in z.namelist()), "Driver catalog missing"
+          PY
+
           cp .drivers/Download_Gaming_Drivers.cmd "$ROOT/.drivers/"
           cp .drivers/Install_NVIDIA_Control_Panel.cmd "$ROOT/.drivers/"
           cp .drivers/Download-Gaming-Drivers.ps1 "$ROOT/.drivers/"
@@ -54,7 +94,9 @@ jobs:
           TÜRKÇE
           
           1. ZIP'i klasör yapısını koruyarak çıkarın (.bios, .drivers, .scripts dahil).
-          2. Sürücü paketleri: .drivers\Download_Gaming_Drivers.cmd
+          2. İnternet yoksa .drivers\Assets\Ethernet içindeki LAN ZIP’ini çıkarıp
+             Aygıt Yöneticisi üzerinden Ethernet sürücüsünü (alt klasörler dahil) kurun.
+             Sürücü paketleri: .drivers\Download_Gaming_Drivers.cmd
           3. Uygulama paketleri: Download_PostFormat_Apps.cmd
              İki script de indirir ve doğrular; kurulum yapmaz.
           4. Sonuçları Downloads\Drivers\DRIVER_MANUAL_INSTALL_ORDER.csv ve
@@ -74,7 +116,9 @@ jobs:
           ENGLISH
           
           1. Extract the ZIP while preserving hidden folders and paths.
-          2. Run .drivers\Download_Gaming_Drivers.cmd for driver packages.
+          2. If offline, extract the LAN ZIP under .drivers\Assets\Ethernet and
+             install the Ethernet driver using Device Manager (include subfolders).
+             Run .drivers\Download_Gaming_Drivers.cmd for driver packages.
           3. Run Download_PostFormat_Apps.cmd for application packages.
              Both download and verify packages; neither installs them.
           4. Review the two CSV manifests under Downloads\Drivers and Downloads\Apps
@@ -165,6 +209,7 @@ jobs:
               expected.update({
                   "SSD Setup/.scripts/Download-Transport.ps1",
                   "SSD Setup/.drivers/Install_NVIDIA_Control_Panel.cmd",
+                  "SSD Setup/.drivers/Assets/Ethernet/ASUS-Intel-I226-LAN-2.1.5.7.zip",
               })
               actual = {n for n in names if not n.endswith("/")}
               assert actual == expected, f"Unexpected release scope: added={sorted(actual-expected)}, missing={sorted(expected-actual)}"
@@ -191,6 +236,7 @@ jobs:
           - WinGet için geçici WinINet backend seçimi ve ayar restore/backup.
           - TechPowerUp Visual C++ All-in-One ve DirectX web installer.
           - AMD iGPU ve Realtek UCM driver indirmeleri kaldırıldı.
+          - Intel I226-V LAN v2.1.5.7 pakete offline kurulum için eklendi (ASUS SHA-256 doğrulamalı).
           - Windows/CS2 baseline sadeleştirildi; otomatik cihaz devre dışı bırakma kaldırıldı.
           - I226-V baseline EEE, cihaz güç izni ve NetBIOS ile sınırlandırıldı.
           - Önceki sistemin BIOS export'ları arşivde korunuyor.
@@ -206,6 +252,7 @@ jobs:
           Changes since v0.1: shared HTTPS downloader with retry, resume and
           verified-cache reuse; temporary WinINet backend for WinGet;
           TechPowerUp Visual C++ bundle and DirectX web installer.
+          Offline Intel I226-V LAN v2.1.5.7 included with ASUS SHA-256 verification.
           AMD iGPU and Realtek UCM driver downloads removed; simplified Windows/CS2
           baseline, no automatic device disabling; I226-V baseline limited to EEE,
           device power permission and NetBIOS.
