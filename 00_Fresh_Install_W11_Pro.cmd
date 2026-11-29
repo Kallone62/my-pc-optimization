@@ -69,7 +69,7 @@ if not exist "%TARGET_DRIVE%\" (
 )
 
 echo.
-echo [1/6] Validating hard-coded WIM and Index %IMAGE_INDEX% BEFORE formatting...
+echo [1/5] Validating hard-coded WIM and Index %IMAGE_INDEX% BEFORE formatting...
 dism.exe /English /Get-WimInfo /WimFile:"%WIM_PATH%" /Index:%IMAGE_INDEX% >nul
 if errorlevel 1 (
     echo [FAILED] WIM path/index validation failed. Target was NOT formatted.
@@ -81,7 +81,7 @@ rem ============================================================
 rem FORMAT TARGET
 rem ============================================================
 echo.
-echo [2/6] Quick-formatting %TARGET_DRIVE% as NTFS...
+echo [2/5] Quick-formatting %TARGET_DRIVE% as NTFS...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop'; Format-Volume -DriveLetter 'D' -FileSystem NTFS -NewFileSystemLabel '%NEW_LABEL%' -Force -Confirm:$false | Out-Null"
 if errorlevel 1 (
@@ -94,7 +94,7 @@ rem ============================================================
 rem APPLY WINDOWS IMAGE
 rem ============================================================
 echo.
-echo [3/6] Applying Windows 11 Pro image...
+echo [3/5] Applying Windows 11 Pro image...
 dism.exe /Apply-Image /ImageFile:"%WIM_PATH%" /Index:%IMAGE_INDEX% /ApplyDir:%TARGET_DRIVE%\
 if errorlevel 1 (
     echo [FAILED] DISM /Apply-Image failed.
@@ -103,62 +103,10 @@ if errorlevel 1 (
 echo [OK] Windows image applied.
 
 rem ============================================================
-rem OFFLINE BOOTSTRAP GUARD + OOBE BYPASS
-rem ============================================================
-echo.
-echo [4/6] Applying offline bootstrap policies...
-
-rem Clear a stale mount name if a previous interrupted run left one.
-reg.exe unload HKLM\OFFSOFT >nul 2>&1
-
-reg.exe load HKLM\OFFSOFT "%TARGET_DRIVE%\Windows\System32\Config\SOFTWARE" >nul
-if errorlevel 1 (
-    echo [FAILED] Could not load offline SOFTWARE hive.
-    goto :fail
-)
-
-reg.exe add "HKLM\OFFSOFT\Policies\Microsoft\Windows\WindowsUpdate\AU" ^
- /v NoAutoUpdate /t REG_DWORD /d 1 /f >nul
-if errorlevel 1 goto :regfail
-
-reg.exe add "HKLM\OFFSOFT\Policies\Microsoft\Windows\WindowsUpdate" ^
- /v ExcludeWUDriversInQualityUpdate /t REG_DWORD /d 1 /f >nul
-if errorlevel 1 goto :regfail
-
-rem Modern PnP Windows Update source-search block.
-reg.exe add "HKLM\OFFSOFT\Policies\Microsoft\Windows\DriverSearching" ^
- /v SearchOrderConfig /t REG_DWORD /d 0 /f >nul
-if errorlevel 1 goto :regfail
-
-rem Compatibility guard for older policy plumbing. Current download-only
-rem tools do not remove this policy; review it after manual driver installation.
-reg.exe add "HKLM\OFFSOFT\Policies\Microsoft\Windows\DriverSearching" ^
- /v DontSearchWindowsUpdate /t REG_DWORD /d 1 /f >nul
-if errorlevel 1 goto :regfail
-
-rem Allow offline/local-account OOBE path on the builds where this flag is honored.
-reg.exe add "HKLM\OFFSOFT\Microsoft\Windows\CurrentVersion\OOBE" ^
- /v BypassNRO /t REG_DWORD /d 1 /f >nul
-if errorlevel 1 goto :regfail
-
-reg.exe unload HKLM\OFFSOFT >nul
-if errorlevel 1 (
-    echo [FAILED] Could not unload offline SOFTWARE hive.
-    goto :fail
-)
-
-echo [OK] Offline policies applied:
-echo      NoAutoUpdate=1
-echo      ExcludeWUDriversInQualityUpdate=1
-echo      SearchOrderConfig=0
-echo      DontSearchWindowsUpdate=1
-echo      BypassNRO=1
-
-rem ============================================================
 rem COPY THIS SSD SETUP TO NEW WINDOWS
 rem ============================================================
 echo.
-echo [5/6] Copying SSD Setup into the new Windows partition...
+echo [4/5] Copying SSD Setup into the new Windows partition...
 robocopy "%SETUP_SOURCE%" "%SETUP_DEST%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /NFL /NDL /NP
 set "ROBO_RC=%ERRORLEVEL%"
 if %ROBO_RC% GEQ 8 (
@@ -171,7 +119,7 @@ rem ============================================================
 rem FINAL CHECK
 rem ============================================================
 echo.
-echo [6/6] Final offline verification...
+echo [5/5] Final offline verification...
 if not exist "%TARGET_DRIVE%\Windows\System32\Config\SOFTWARE" (
     echo [FAILED] Offline Windows SOFTWARE hive missing after apply.
     goto :fail
@@ -189,26 +137,22 @@ echo ============================================================
 echo.
 echo  Windows 11 Pro was applied to %TARGET_DRIVE%.
 echo  Existing EFI/BCD was NOT modified.
-echo  Temporary Windows Update / driver guards are active.
-echo  OOBE BypassNRO flag is staged.
+echo  No offline Windows Update, driver-search or OOBE policy overrides were applied.
 echo  SSD Setup is already copied into the new Windows root.
 echo.
 echo  After booting the new Windows:
-echo    1. Complete OOBE offline.
+echo    1. Complete standard Windows OOBE.
 echo    2. If Ethernet has no inbox driver, install the local I226-V INF once.
 echo    3. Run C:\SSD Setup\.drivers\Download_Gaming_Drivers.cmd
 echo    4. Manually install downloaded drivers one by one; reboot if required.
-echo    5. OPTIONAL: Run C:\SSD Setup\Run_CS2_Gaming_Scripts.cmd
+echo    5. OPTIONAL personal preferences: Run C:\SSD Setup\Run_CS2_Gaming_Scripts.cmd
 echo    6. Run C:\SSD Setup\Download_PostFormat_Apps.cmd
 echo.
 echo  Rebooting in 15 seconds. Press Ctrl+C to stay in this Windows.
 shutdown.exe /r /t 15 /c "Fresh Windows image applied. Choose the newly formatted Windows entry in the existing boot menu."
 exit /b 0
 
-:regfail
-echo [FAILED] Offline registry policy write failed.
-reg.exe unload HKLM\OFFSOFT >nul 2>&1
-goto :fail
+:fail
 
 :fail
 echo.

@@ -105,8 +105,8 @@ jobs:
           5. NVIDIA driver kurulumu + reboot sonrasında
              Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd dosyasını çalıştırın.
              Bu araç NVIDIA Control Panel'i Microsoft Store'dan kurar.
-          6. Run_CS2_Gaming_Scripts.cmd Windows, device, network ve security
-             baseline'ını uygular; ayarları gerçekten değiştirir.
+          6. İsteğe bağlı Run_CS2_Gaming_Scripts.cmd yalnızca kişisel Windows
+             tercihlerini uygular; sistem optimizasyonu yapmaz.
           7. Game\autoexec.cfg CS2 konfigürasyonumdur.
           8. Training\KOVAAKS_CS2_STANDARD_V1.zip Apply/Restore scriptlerini içerir.
           9. After Game Update\shadercachereset.bat isteğe bağlı shader cache cleanup aracıdır.
@@ -125,8 +125,8 @@ jobs:
              and install the verified matching packages manually.
           5. After installing the NVIDIA driver and rebooting, run
              Downloads\Drivers\Install_NVIDIA_Control_Panel.cmd for the Store app.
-          6. Run_CS2_Gaming_Scripts.cmd applies actual Windows/device/network/security
-             configuration changes. Game\autoexec.cfg holds my CS2 settings.
+          6. Optional Run_CS2_Gaming_Scripts.cmd applies personal Windows
+             preferences only. Game\autoexec.cfg holds my CS2 settings.
           7. Training contains KovaaK apply/restore tools; After Game Update
              contains optional shader cache cleanup.
           8. BIOS archives are separated into current B850-I and legacy Z690.
@@ -149,14 +149,6 @@ jobs:
               ".scripts/Download-PostFormat-Apps.ps1",
               ".scripts/Download-Transport.ps1",
               ".scripts/CS2-GamingOnly-Pro-v1.0.9.ps1",
-              ".scripts/I226V_Baseline_v2.ps1",
-              ".scripts/Gaming-Device-Disable-v2.ps1",
-              ".scripts/Gaming-Background-Cleanup-v1.ps1",
-              ".scripts/PostFormat-Policy-Baseline-v1.ps1",
-              ".scripts/WU-Driver-Scan-v1.ps1",
-              ".scripts/PostFormat-LowRisk-Background-v1.ps1",
-              ".scripts/PostFormat-App-Privacy-Capabilities-v1.ps1",
-              ".scripts/Gaming-Device-Power-Baseline-v1.ps1",
               "Training/KOVAAKS_CS2_STANDARD_V1.zip",
               "After Game Update/shadercachereset.bat",
               "Game/autoexec.cfg",
@@ -206,6 +198,16 @@ jobs:
               }
               assert set(renamed).issubset(expected), "Unexpected v0.1 source paths"
               expected = {renamed.get(n, n) for n in expected}
+              expected.difference_update({
+                  "SSD Setup/.scripts/I226V_Baseline_v2.ps1",
+                  "SSD Setup/.scripts/Gaming-Device-Disable-v2.ps1",
+                  "SSD Setup/.scripts/Gaming-Background-Cleanup-v1.ps1",
+                  "SSD Setup/.scripts/PostFormat-Policy-Baseline-v1.ps1",
+                  "SSD Setup/.scripts/WU-Driver-Scan-v1.ps1",
+                  "SSD Setup/.scripts/PostFormat-LowRisk-Background-v1.ps1",
+                  "SSD Setup/.scripts/PostFormat-App-Privacy-Capabilities-v1.ps1",
+                  "SSD Setup/.scripts/Gaming-Device-Power-Baseline-v1.ps1",
+              })
               expected.update({
                   "SSD Setup/.scripts/Download-Transport.ps1",
                   "SSD Setup/.drivers/Install_NVIDIA_Control_Panel.cmd",
@@ -213,7 +215,7 @@ jobs:
               })
               actual = {n for n in names if not n.endswith("/")}
               assert actual == expected, f"Unexpected release scope: added={sorted(actual-expected)}, missing={sorted(expected-actual)}"
-              print("v0.1 package scope verified with only required current dependencies:", len(actual), "files")
+              print("Package scope verified with retired optimization layers excluded:", len(actual), "files")
           PY
           sha256sum dist/SSD_Setup_v0.2.zip
 
@@ -237,12 +239,12 @@ jobs:
           - TechPowerUp Visual C++ All-in-One ve DirectX web installer.
           - AMD iGPU ve Realtek UCM driver indirmeleri kaldırıldı.
           - Intel I226-V LAN v2.1.5.7 pakete offline kurulum için eklendi (ASUS SHA-256 doğrulamalı).
-          - Windows/CS2 baseline sadeleştirildi; otomatik cihaz devre dışı bırakma kaldırıldı.
-          - I226-V baseline EEE, cihaz güç izni ve NetBIOS ile sınırlandırıldı.
+          - Standart Windows; yalnızca kişisel kullanım tercihleri uygulanır.
+          - Ağ, güç, cihaz, güvenlik, güncelleme ve arka plan optimizasyonları kaldırıldı.
           - Önceki sistemin BIOS export'ları arşivde korunuyor.
           
           Driver/app downloader'ları paketleri indirir ve doğrular; kurmaz.
-          Windows/CS2 launcher'ı sistem ayarlarını gerçekten değiştirir.
+          Windows launcher'ı yalnızca kişisel kullanım tercihlerini uygular.
           D: formatlayan Windows imaging aracı bu ZIP'e dahil değil.
           CI paket bütünlüğünü kontrol eder; Windows/FACEIT canlı testleri ayrı.
           Kurulum: INSTALL_README.txt.
@@ -253,13 +255,13 @@ jobs:
           verified-cache reuse; temporary WinINet backend for WinGet;
           TechPowerUp Visual C++ bundle and DirectX web installer.
           Offline Intel I226-V LAN v2.1.5.7 included with ASUS SHA-256 verification.
-          AMD iGPU and Realtek UCM driver downloads removed; simplified Windows/CS2
-          baseline, no automatic device disabling; I226-V baseline limited to EEE,
-          device power permission and NetBIOS.
+          AMD iGPU and Realtek UCM driver downloads removed; stock Windows with
+          personal preferences only. Network, power, device, security, update and
+          background optimization layers removed.
           The previous platform's BIOS exports remain archived.
           
-          Downloaders verify packages without installing them. The Windows/CS2
-          launcher applies system changes. The D:-formatting Windows imaging
+          Downloaders verify packages without installing them. The Windows
+          launcher applies personal preferences only. The D:-formatting Windows imaging
           tool is excluded. CI verifies ZIP integrity; Windows/FACEIT runtime
           validation remains separate.
           Setup: INSTALL_README.txt inside the ZIP.

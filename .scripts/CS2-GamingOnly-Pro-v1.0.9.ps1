@@ -2,44 +2,18 @@
 
 <#
 .SYNOPSIS
-    Counter-Strike 2 / Steam / FACEIT Windows 11 Pro gaming baseline.
+    Personal Windows 11 preferences for the CS2 gaming account.
 .DESCRIPTION
-    Purpose: this machine exists to run Steam and Counter-Strike 2. Reduce
-    background work and state changes that are unnecessary for that workload,
-    while preserving stock Windows kernel, scheduler, power-management, PnP,
-    driver, memory, networking and servicing behavior unless a narrower change
-    has a strong mechanism and low dependency risk.
-
-    This script intentionally does NOT apply timer/BCD tweaks, blanket service
-    disabling, MSI/IRQ affinity changes, C-state/core-parking changes, memory
-    manager hacks, ResourcePolicyStore changes, or component-store surgery.
-
-    Chipset, GPU and LAN/Wi-Fi/audio drivers should be installed from the
-    appropriate hardware vendors where applicable. Standard mouse/keyboard
-    devices may remain on Windows inbox HID/class drivers. Run this baseline
-    after the final drivers are installed; EEE is changed only when the
-    installed physical network adapter exposes the supported property.
-
-    Steam, Counter-Strike 2 and FACEIT Anti-Cheat are intentionally preserved.
-
-    The baseline also standardizes the interactive gaming account after each
-    clean Windows installation: dark UI, a solid-black desktop and Explorer
-    visibility options. These are UX/state controls, not performance claims.
-    Debloat is limited to the listed casual games and OneDrive.
-
-    Launching the .ps1 normally is supported: when required, the script relaunches
-    itself in elevated 64-bit Windows PowerShell 5.1 and requests UAC once.
-
-    FACEIT UEFI/security compatibility is a hard constraint. Secure Boot and
-    TPM 2.0 are required; VBS/IOMMU/HVCI are never force-disabled by this script.
+    Keeps Windows, drivers, networking, power, security, services, updates and
+    gaming infrastructure at their existing/default settings. Applies only
+    user-interface and desktop input preferences plus exact casual-game and
+    OneDrive removal. Does not restore changes made by older scripts.
 #>
 
 # ---------------------------------------------------------------------------
 # LAUNCH BOOTSTRAP
 # ---------------------------------------------------------------------------
-# The baseline itself must run from elevated 64-bit Windows PowerShell 5.1
-# because AppX/DISM, NetAdapter and Windows-specific modules are part of the
-# supported execution path. If launched normally, from 32-bit PowerShell, or
+# Use elevated 64-bit Windows PowerShell 5.1 for the retained app-removal path. If launched normally, from 32-bit PowerShell, or
 # from PowerShell 7, relaunch this same file in the required host and request
 # UAC elevation automatically. The new process keeps the same user identity,
 # which is important because HKCU/AppX work must target the gaming account.
@@ -73,18 +47,19 @@ if ($NeedsWindowsPowerShell -or $Needs64Bit -or $NeedsElevation) {
     $ArgumentLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $PSCommandPath
 
     try {
-        Start-Process `
+        $Child = Start-Process `
             -FilePath $WindowsPowerShellExe `
             -ArgumentList $ArgumentLine `
             -WorkingDirectory $WorkingDirectory `
             -Verb RunAs `
-            -ErrorAction Stop | Out-Null
+            -Wait -PassThru `
+            -ErrorAction Stop
     }
     catch {
         throw "Could not relaunch the baseline with administrator rights: $($_.Exception.Message)"
     }
 
-    exit
+    exit $Child.ExitCode
 }
 
 Set-StrictMode -Version Latest
@@ -109,117 +84,6 @@ function Get-CurrentWindowsInfo {
         DisplayVersion = [string]$CurrentVersion.DisplayVersion
         CurrentBuild   = [string]$CurrentVersion.CurrentBuild
         UBR            = [int]$CurrentVersion.UBR
-    }
-}
-
-function Assert-FaceitBaseline {
-    [CmdletBinding()]
-    param ()
-
-    # FACEIT UEFI / SECURITY BASELINE
-    # Hardware-model agnostic: verify the firmware/security state FACEIT depends on.
-    # FACEIT requires Secure Boot and TPM 2.0 for Windows 11 players.
-    try {
-        $SecureBootEnabled = Confirm-SecureBootUEFI -ErrorAction Stop
-    }
-    catch {
-        throw "FACEIT preflight could not verify Secure Boot: $($_.Exception.Message)"
-    }
-
-    if (-not $SecureBootEnabled) {
-        throw 'FACEIT preflight failed: Secure Boot is not enabled.'
-    }
-
-    $Tpm = Get-Tpm -ErrorAction Stop
-    if (-not $Tpm.TpmPresent -or -not $Tpm.TpmReady) {
-        throw 'FACEIT preflight failed: TPM is not present and ready.'
-    }
-
-    try {
-        $TpmInfo = Get-CimInstance `
-            -Namespace 'root\CIMV2\Security\MicrosoftTpm' `
-            -ClassName Win32_Tpm `
-            -ErrorAction Stop
-    }
-    catch {
-        throw "FACEIT preflight could not verify TPM 2.0 through Win32_Tpm: $($_.Exception.Message)"
-    }
-
-    if ($null -eq $TpmInfo -or [string]$TpmInfo.SpecVersion -notmatch '(^|,\s*)2\.0(,|$)') {
-        throw "FACEIT preflight failed: TPM 2.0 was not detected. SpecVersion: $($TpmInfo.SpecVersion)"
-    }
-
-    Write-Host '[FACEIT] Secure Boot: enabled'
-    Write-Host '[FACEIT] TPM: present and ready'
-
-    # SapphireOS itself has to undo its default NX/DEP disable for FACEIT.
-    # Keep the Windows DEP policy at a normal enabled mode (OptIn/OptOut/AlwaysOn).
-    $OperatingSystem = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    $DepPolicy = [int]$OperatingSystem.DataExecutionPrevention_SupportPolicy
-    if ($DepPolicy -eq 0) {
-        throw 'FACEIT preflight failed: DEP/NX is configured AlwaysOff. Restore the normal Windows DEP policy before continuing.'
-    }
-    Write-Host "[FACEIT] DEP/NX policy: $DepPolicy (enabled mode)"
-
-    # FACEIT is progressively enforcing IOMMU/DMA protection and VBS on
-    # compatible systems. Report their state, but do not mutate the security
-    # virtualization chain here. HVCI is only required when FACEIT asks for it.
-    try {
-        $DeviceGuard = Get-CimInstance `
-            -Namespace 'root\Microsoft\Windows\DeviceGuard' `
-            -ClassName Win32_DeviceGuard `
-            -ErrorAction Stop
-    }
-    catch {
-        $DeviceGuard = $null
-        Write-Warning "Unable to query Win32_DeviceGuard: $($_.Exception.Message). Verify VBS/IOMMU/HVCI state before FACEIT."
-    }
-
-    if ($null -ne $DeviceGuard) {
-        $VbsRunning = ([int]$DeviceGuard.VirtualizationBasedSecurityStatus -eq 2)
-        $DmaProtectionAvailable = (@($DeviceGuard.AvailableSecurityProperties) -contains 3)
-        $HvciRunning = (@($DeviceGuard.SecurityServicesRunning) -contains 2)
-
-        Write-Host ("[FACEIT] VBS: {0}" -f $(if ($VbsRunning) { 'running' } else { 'not running' }))
-        Write-Host ("[FACEIT] DMA protection capability: {0}" -f $(if ($DmaProtectionAvailable) { 'reported' } else { 'not reported' }))
-        Write-Host ("[FACEIT] Memory Integrity / HVCI: {0}" -f $(if ($HvciRunning) { 'running' } else { 'not running' }))
-
-        if (-not $VbsRunning) {
-            Write-Warning 'FACEIT may require VBS on this hardware/account. This script will not disable or bypass that requirement.'
-        }
-        if (-not $DmaProtectionAvailable) {
-            Write-Warning 'FACEIT UEFI check: DMA protection capability was not reported. Verify virtualization/IOMMU/DMA Protection in UEFI before FACEIT.'
-        }
-    }
-    else {
-        Write-Warning 'Win32_DeviceGuard state is unavailable. FACEIT security virtualization requirements were not modified by this script.'
-    }
-
-    # FACEIT lists these proprietary storage drivers as incompatible with DMA
-    # remapping in some configurations and recommends the Microsoft inbox
-    # storage driver instead. A currently running match is a hard stop.
-    $BlockedStorageDriverNames = @(
-        'secnvme',
-        'solidnvm',
-        'mtinvme',
-        'asstahci64',
-        'mvs91xx',
-        'amd_sata'
-    )
-
-    $StorageConflicts = @(
-        Get-CimInstance Win32_SystemDriver -ErrorAction Stop |
-            Where-Object { $BlockedStorageDriverNames -contains $_.Name }
-    )
-
-    $RunningConflicts = @($StorageConflicts | Where-Object { $_.State -eq 'Running' })
-    if ($RunningConflicts.Count -gt 0) {
-        $Names = ($RunningConflicts.Name | Sort-Object -Unique) -join ', '
-        throw "FACEIT preflight failed: incompatible storage driver(s) currently running: $Names. Replace with the compatible Microsoft inbox driver before using this baseline."
-    }
-
-    foreach ($Driver in $StorageConflicts) {
-        Write-Warning "FACEIT-listed storage driver is installed but not running: $($Driver.Name). Verify it is not bound to an active controller."
     }
 }
 
@@ -460,77 +324,6 @@ namespace Cs2GamingBaselineV106
     }
 }
 
-function Disable-EnergyEfficientEthernet {
-    [CmdletBinding()]
-    param ()
-
-    # *EEE is the standardized NDIS/NetAdapterCx keyword for IEEE 802.3az
-    # Energy Efficient Ethernet. Apply only when the installed NIC driver
-    # explicitly exposes this property; never manufacture hidden driver values.
-    $RequiredCommands = @(
-        'Get-NetAdapter',
-        'Get-NetAdapterAdvancedProperty',
-        'Set-NetAdapterAdvancedProperty'
-    )
-
-    foreach ($CommandName in $RequiredCommands) {
-        if (-not (Get-Command -Name $CommandName -ErrorAction SilentlyContinue)) {
-            Write-Warning "NetAdapter cmdlet '$CommandName' is unavailable; skipped Energy Efficient Ethernet configuration."
-            return
-        }
-    }
-
-    $PhysicalAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop)
-    $MatchedAdapters = 0
-
-    foreach ($Adapter in $PhysicalAdapters) {
-        try {
-            $EeeProperty = @(
-                Get-NetAdapterAdvancedProperty `
-                    -Name $Adapter.Name `
-                    -AllProperties `
-                    -IncludeHidden `
-                    -ErrorAction Stop |
-                    Where-Object { $_.RegistryKeyword -eq '*EEE' }
-            ) | Select-Object -First 1
-        }
-        catch {
-            Write-Warning "Could not query advanced properties for '$($Adapter.Name)': $($_.Exception.Message)"
-            continue
-        }
-
-        if ($null -eq $EeeProperty) {
-            continue
-        }
-
-        $MatchedAdapters++
-        $CurrentValue = @($EeeProperty.RegistryValue) | Select-Object -First 1
-
-        if ([string]$CurrentValue -eq '0') {
-            Write-Host "[UNCHANGED] $($Adapter.Name) :: Energy Efficient Ethernet already disabled"
-            continue
-        }
-
-        try {
-            Set-NetAdapterAdvancedProperty `
-                -InputObject $EeeProperty `
-                -RegistryValue '0' `
-                -NoRestart `
-                -Confirm:$false `
-                -ErrorAction Stop
-
-            Write-Host "[APPLIED] $($Adapter.Name) :: *EEE = 0 (Energy Efficient Ethernet disabled)"
-        }
-        catch {
-            Write-Warning "Failed to disable Energy Efficient Ethernet on '$($Adapter.Name)': $($_.Exception.Message)"
-        }
-    }
-
-    if ($MatchedAdapters -eq 0) {
-        Write-Warning 'No physical network adapter exposed the standardized *EEE property; nothing was changed.'
-    }
-}
-
 function Clear-AccessibilityHotkeyFlag {
     [CmdletBinding()]
     param (
@@ -670,7 +463,6 @@ function Remove-WinGetPackageIfPresent {
 try {
     Assert-TargetUserContext
     Assert-TargetEnvironment
-    Assert-FaceitBaseline
 
     # ========================================================================
     # 01 - WINDOWS UI / EXPLORER STANDARDIZATION
@@ -695,95 +487,20 @@ try {
     Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'Hidden' -Value 1
     Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'HideFileExt' -Value 0
     # ========================================================================
-    # 02 - CONSUMER BACKGROUND FEATURES
+    # 02 - USER INTERFACE PREFERENCES
     # ========================================================================
 
-    # Disable Widgets via supported policy; keep runtime/packages installed.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' `
-        -Name 'AllowNewsAndInterests' `
-        -Value 0
+    # Hide the Widgets taskbar button; do not disable the Widgets service.
+    Set-RegistryDword -Path $ExplorerAdvancedPath -Name 'TaskbarDa' -Value 0
 
-    # Disable dynamic Search Highlights content.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' `
-        -Name 'EnableDynamicContentInWSB' `
-        -Value 0
+    # Turn off Search Highlights for the current user only.
+    Set-RegistryDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\SearchSettings' -Name 'IsDynamicSearchBoxEnabled' -Value 0
 
-    # Disable application toast notifications.
-    Set-RegistryDword `
-        -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' `
-        -Name 'NoToastApplicationNotification' `
-        -Value 1
-
-    # Dedicated CS2/FACEIT appliance: disable cloud-delivered app notifications.
-    # This avoids WNS cloud notification activity while leaving the notification
-    # service topology itself intact.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' `
-        -Name 'NoCloudApplicationNotification' `
-        -Value 1
-
-    # Disable Activity Feed. This single supported policy already prevents apps
-    # and Windows from publishing user activities and disables cross-device sync;
-    # avoid redundant PublishUserActivities/UploadUserActivities writes.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' `
-        -Name 'EnableActivityFeed' `
-        -Value 0
-
-    # Gaming desktop does not use location or Find My Device.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors' `
-        -Name 'DisableLocation' `
-        -Value 1
-
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\FindMyDevice' `
-        -Name 'AllowFindMyDevice' `
-        -Value 0
+    # Turn off user notifications without disabling WNS or notification services.
+    Set-RegistryDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ToastEnabled' -Value 0
 
     # ========================================================================
-    # 03 - BACKGROUND APPLICATIONS
-    # ========================================================================
-
-    # Prevent Edge preloading at sign-in.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' `
-        -Name 'StartupBoostEnabled' `
-        -Value 0
-
-    # Prevent Edge background mode after the last browser window closes.
-    Set-RegistryDword `
-        -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' `
-        -Name 'BackgroundModeEnabled' `
-        -Value 0
-
-    # ========================================================================
-    # 04 - GAMING
-    # ========================================================================
-
-    # Preserve Windows Game Bar and Game DVR/capture at default or user-selected
-    # state; do not write activation, capture or controller-trigger overrides.
-
-    # Intentionally leave Game Mode at Windows default / user-selected state.
-
-    # ========================================================================
-    # 05 - POWER / BOOT BEHAVIOR
-    # ========================================================================
-
-    # Leave Fullscreen Optimizations on Windows stock behavior. Do not write a
-    # global GameDVR_FSEBehaviorMode override; regressions should be handled
-    # per executable only if CS2 ever demonstrates one.
-
-    # Disable Fast Startup (hybrid shutdown) while preserving hibernation itself.
-    Set-RegistryDword `
-        -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' `
-        -Name 'HiberbootEnabled' `
-        -Value 0
-
-    # ========================================================================
-    # 06 - INPUT
+    # 03 - INPUT
     # ========================================================================
 
     # 1600-DPI desktop baseline:
@@ -804,18 +521,7 @@ try {
     Clear-AccessibilityHotkeyFlag -Path 'HKCU:\Control Panel\Accessibility\Keyboard Response'
 
     # ========================================================================
-    # 07 - NETWORK
-    # ========================================================================
-
-    # Disable IEEE 802.3az Energy Efficient Ethernet on physical NICs whose
-    # installed driver explicitly exposes the standardized *EEE property. This
-    # removes PHY low-power-idle transitions at the cost of slightly higher idle
-    # power. Keep interrupt moderation, RSS topology, queue counts, affinity,
-    # buffers and unrelated NIC properties at vendor/Windows defaults.
-    Disable-EnergyEfficientEthernet
-
-    # ========================================================================
-    # 08 - APP CLEANUP
+    # 04 - APP CLEANUP
     # ========================================================================
 
     # Remove only these casual games from the current gaming account.
@@ -835,166 +541,9 @@ try {
     # residual registry/component-store state by hand.
     Uninstall-OneDriveIfPresent
 
-    # ========================================================================
-    # 09 - MEASUREMENT-ONLY CANDIDATES (NOT APPLIED BY DEFAULT)
-    # ========================================================================
-    # Energy Efficient Ethernet (*EEE) is now part of the production baseline.
-    # It is applied above only through the supported NetAdapter advanced-property
-    # interface and only when the installed physical NIC explicitly exposes *EEE.
-    # Raw class-registry NIC bundles remain intentionally rejected.
-
-    # High Performance versus stock Balanced remains measurement-only. Do not
-    # delete Balanced or bundle the test with core-parking, C-state
-    # or processor-power-management overrides.
-
-    # RSS processor placement/queue count remain measurement-only. Keep the
-    # adapter's entire RSS profile/topology at the fresh vendor-driver default
-    # unless ETW shows NIC DPC/ISR work colliding with CS2-critical CPU time; if
-    # tested, use Set-NetAdapterRss rather than direct driver-class registry writes.
-
-    # Policy-based DSCP/QoS is also intentionally absent unless the local router
-    # is configured to honor the selected DSCP class under actual congestion.
-
-    # WPBT registry overrides are intentionally absent. If a motherboard vendor
-    # exposes an explicit UEFI option for automatic utility injection/installation,
-    # in UEFI instead of relying on an undocumented Windows registry override.
-
-    # GPU-driver profile notes:
-    # - Keep the vendor shader cache enabled. Current driver settings already
-    #   default the shader disk cache to ON; do not force Alchemy's Unlimited
-    #   cache size just to create a tweak. For this single-game CS2 machine, the
-    #   driver default is the baseline unless measurements show cache eviction.
-    #   A driver update can invalidate/delete the cache, so first-run stutter after
-    #   a driver change is not evidence that Windows scheduling should be tweaked.
-    # - Prefer maximum performance remains per-CS2 A/B only, never a global profile
-    #   override. Use the game's supported latency-reduction path when later
-    #   defining the final CS2 profile instead of stacking broad driver overrides.
-    # - Preferred refresh rate = Highest Available is conditional only: useful if
-    #   a fixed-refresh CS2 configuration actually selects the wrong rate. It is
-    #   redundant/disabled when VRR/G-SYNC controls the refresh policy.
-    # - Private GPU-vendor telemetry registry keys and
-    #   nvlddmkm\Global\Startup\SendTelemetryData) are intentionally absent.
-    #   Their exact driver semantics are not a supported public tuning contract.
-    #
-    # Alchemy Verified-Tweaks MMCSS notes:
-    # - SystemResponsiveness=10 is a real MMCSS setting and is the lowest valid
-    #   non-clamped value. It changes the percentage of CPU capacity guaranteed
-    #   to low-priority work while MMCSS is scheduling multimedia tasks. Keep the
-    #   Windows value STOCK in the thoughtless-run baseline. Only compare 20 vs
-    #   10 as a controlled CS2 A/B if CPU saturation/ETW evidence justifies it;
-    #   reducing the reserve can delay background dependency work and worsen tails.
-    # - Do not use SystemResponsiveness=0: values below 10 are clamped to 20.
-    # - MMCSS AlwaysOn/LazyMode/LazyModeTimeout overrides are undocumented for our
-    #   supported tuning purposes and are intentionally absent.
-    #
-    # Other Verified-Tweaks families intentionally NOT carried into production:
-    # - D3D11/D3D12 private runtime flags, including unsafe command-buffer reuse
-    # - Kernel/DPC queue/watchdog/private scheduler overrides
-    # - InterruptSteeringDisabled / Max Pending Interrupt blanket registry blocks
-    # - StorNVMe queue/depth/flush registry overrides
-    # - NetworkThrottlingIndex overrides
-    # - Imported/custom power plans whose full behavior is not source-auditable
-
-    # imribiy/useful-regs-bats notes:
-    # - Do not copy GrandmaServices.bat service-disable blocks. Besides being far
-    #   broader than this baseline, its sc.exe syntax omits the required space
-    #   between an option and value (for example: start= disabled).
-    # - Steam Run-key autostart removal is clean but intentionally not enforced by
-    #   this baseline: Steam is the required launcher for the only game workload,
-    #   and choosing whether it starts at logon or manually is workflow policy,
-    #   not an in-match performance requirement.
-    # - Global LetAppsRunInBackground=2 remains rejected.
-
-    # BoringBoredom/PC-Optimization-Hub notes:
-    # - Do NOT implement a generic third-party startup/service/driver disable list.
-    #   The preferred baseline is prevention: install only the required vendor drivers
-    #   and avoid optional control suites/updaters/telemetry/RGB/peripheral packages.
-    #   If an optional vendor package is later installed, audit its exact autostarts
-    #   (Autoruns is appropriate) and remove/disable only components whose dependency
-    #   role is known. Never blanket-disable GPU/chipset/LAN/audio vendor
-    #   or FACEIT-related services/drivers merely because they are non-Microsoft.
-    # - Unused onboard/PnP devices/controllers are hardware-topology decisions, not a
-    #   thoughtless-run tweak. Do not call Disable-PnpDevice without an explicit,
-    #   verified device InstanceId and confirmed lack of routing/wake dependencies.
-    # - USB port/controller placement and mouse polling rate are physical/workload A/B
-    #   items. Higher polling can reduce sample age while increasing raw-input/USB work;
-    #   choose the highest rate that preserves CS2 frametime tails on this exact setup.
-    # - FPS caps are a CS2/Reflex/display-profile decision, not a Windows baseline tweak.
-    #   Prefer CS2's supported in-game latency path where available and measure PC latency/frametimes.
-    # - xHCI IMOD MMIO writes via RWEverything are intentionally rejected. They bypass
-    #   supported Windows tuning interfaces, alter host-controller interrupt behavior,
-    #   require a low-level driver/tool, and are especially inappropriate for a FACEIT
-    #   baseline. Interrupt moderation overrides remain absent.
-    #
-    # ChrisTitusTech/winutil notes:
-    # - Windows Update / Delivery Optimization / Store auto-update policy is
-    #   centralized in PostFormat-Policy-Baseline-v1.ps1. This core baseline
-    #   does not override device-metadata or app-state controls.
-    # - Keep Game Mode at fresh-Windows/user state instead of forcing registry
-    #   values just to mirror WinUtil's toggle. IPv4 preference remains problem-
-    #   specific only; Enterprise-only consumer-content policy is not used on Pro.
-    # - Do not copy WinUtil ISO Creator's service/task deletion, fake WSUS, BITS/
-    #   WaaSMedic/UsoSvc disable, broad provisioned-AppX sweep or component hacks.
-    #
-    # Atlas OS notes:
-    # - Keep WSearch/service topology stock. Atlas's minimal-index configuration
-    #   is preferable to killing Search on a general gaming PC, but this script
-    #   does not need to rewrite index crawl scope because Windows already backs
-    #   indexing off under activity/Game Mode.
-    # - AUOptions/deferral/pause-date controls are intentionally absent here.
-    #   The separate policy layer freezes normal OS/security/feature updating
-    #   while retaining a read-only driver-catalog scan every other week.
-    # - Automatic app archiving is left at the Windows/user-selected state.
-    # - Atlas global background-app deny, FTH disable, service-host regrouping,
-    #   MMCSS=10, Win32PrioritySeparation and driver-registry network bundle are
-    #   intentionally absent.
-    #
-    # ReviOS / meetrevision notes:
-    # - Fast Startup OFF is applied above; Delivery Optimization is handled
-    #   by the separate policy layer.
-    # - TCP congestion-provider reset is intentionally absent on a stock install.
-    #   Do not cargo-cult BBR/BBR2/CUBIC overrides for CS2; leave Windows TCP
-    #   profile selection stock unless a prior custom provider is actually found.
-    # - Fullscreen Optimizations remain stock globally. Do not use raw global
-    #   FSO disable keys; only per-game compatibility testing can justify a change.
-    # - ReviOS service grouping, memory-compression disable, CBS removal packages,
-    #   AppxAllUserStore lifecycle registry edits and forced non-removable-policy
-    #   changes are intentionally not carried into this baseline.
-    # - Recall is not modified by default. On systems where Recall is present and
-    #   unwanted, use the supported Windows Optional Features/policy path rather
-    #   than AI/CBS component stripping.
-
-    # ========================================================================
-    # 10 - INTENTIONALLY PRESERVED
-    # ========================================================================
-    # - Current-user targeting is guarded against elevation under a different
-    #   administrator account; HKCU/AppX changes must hit the gaming user profile.
-    # - Microsoft Store / DesktopAppInstaller
-    # - Game Bar/Xbox protocol packages and Gaming Services infrastructure
-    # - AppX deployment framework needed for Windows servicing
-    # - WebView2 / Windows App Runtime / VCLibs / UI.Xaml frameworks
-    # - Defender / Security Center service topology; protection policy is handled by PostFormat-Policy-Baseline-v1.ps1
-    # - DiagTrack / Windows Error Reporting and diagnostic-data policy
-    # - Compatibility Appraiser / diagnostic / CEIP scheduled-task topology
-    # - BcastDVRUserService service template and user-selected capture state
-    # - SysMain / Prefetch / Memory Compression
-    # - Windows Update services / BITS / WaaSMedic / UsoSvc
-    # - OneSettings / Services Configuration downloads (Windows dynamic configuration)
-    # - Game Mode
-    # - Processor Scheduling / Win32PrioritySeparation (stock Programs/default)
-    # - Virtual memory/pagefile policy (stock system-managed/default)
-    # - Secure Boot / TPM / SVM / IOMMU / VBS / HVCI security chain
-    # - Audio playback and capture/microphone APO configuration
-    # - CPU idle states / core parking / SMT
-    # - Timer / HPET / BCD timekeeping behavior remains untouched at fresh-stock defaults
-    # - MSI/IRQ affinity / XHCI IMOD / ResourcePolicyStore tweaks
-    # - UX standardization above is intentionally limited to documented/user-shell
-    #   state; no visual-effects performance preset or DWM composition hack is used.
-
     Write-Host ''
-    Write-Host '[DONE] Dedicated Steam / Counter-Strike 2 / FACEIT baseline applied.' -ForegroundColor Green
-    Write-Host 'Restart Windows before benchmarking or treating this state as a baseline.'
-    Write-Warning 'Windows update/security policy is finalized by PostFormat-Policy-Baseline-v1.ps1. Refresh this dedicated image by clean-format when you intentionally move to a newer Windows/security baseline; FACEIT can reject an out-of-date Windows security state.'
+    Write-Host '[DONE] Personal Windows preferences applied.' -ForegroundColor Green
+    Write-Host 'Sign out or restart to refresh the desktop. Previous optimization settings are not automatically restored.'
     Write-Host "Log: $LogFile"
 }
 finally {
